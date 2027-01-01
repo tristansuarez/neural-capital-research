@@ -24,6 +24,14 @@ def download(t, *a, **kw):
             if k2 in _m: return _m[k2].copy()
     if j[0] == "^IRX":
         return next(r for kk, r in _m.items() if json.loads(kk)[0] == "^IRX").copy()
+    if j[0] == "SPY" and isinstance(j[3], int):
+        g = next(r for kk, r in _m.items() if json.loads(kk)[0].startswith("SPY,GLD,TLT,IEF") and json.loads(kk)[3] == 7305)
+        g = g["SPY"]
+        return g[g.index >= pd.Timestamp(str(kw["start"])[:10])].copy()
+    if isinstance(j[3], int) and "," not in j[0]:   # mismo valor con otra profundidad: la más larga que haya
+        c = [r for kk, r in _m.items() if json.loads(kk)[0] == j[0] and json.loads(kk)[1] == j[1] and json.loads(kk)[4] == j[4]]
+        if c:
+            r = max(c, key=len); return r[r.index >= pd.Timestamp(str(kw["start"])[:10])].copy()
     FALTAN.append(k); return pd.DataFrame()
 yf.download = download
 _fun = json.load(open(GRAB + "/fundamentales.json"))

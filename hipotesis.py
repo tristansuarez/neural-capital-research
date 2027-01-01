@@ -221,6 +221,7 @@ def backtest_hipotesis(sintetico=False):
                 ("Tras una caída fuerte y rápida, debería haber rebote: las ventas forzadas "
                  "(liquidez, margin calls) empujan el precio por debajo de su valor."))
     if b2:
+        b2["alerta"] = "supervivencia"
         bloques.append(b2)
     b3 = _medir_estacional(px)
     if b3:

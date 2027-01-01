@@ -61,10 +61,9 @@ def horizonte_par(panel, a="oro", b="plata", titulo_par="par", z_entry=1.5, lb=2
                 f"aporta a ese horizonte."),
         "unidad": "%",
         "puntos": puntos,
-        "nota": ("La reversión del spread suele ser lenta: a plazos cortos el movimiento puede "
-                 "incluso continuar antes de revertir, y solo a horizontes largos el spread tiende "
-                 "a volver. La curva muestra a qué plazo —si alguno— la reversión es distinguible "
-                 "del azar."),
+        "nota": ("Barras por encima de cero = el spread revirtió; por debajo = siguió alejándose, es decir, "
+                 "apostar a la reversión perdió dinero a ese plazo. La beta queda congelada en la entrada y el "
+                 "resultado se expresa por unidad de capital bruto, sin costes."),
     }
 
 

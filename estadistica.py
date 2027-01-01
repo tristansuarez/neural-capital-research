@@ -17,6 +17,7 @@ ocurrían los mismos días. Aquí se corrige una vez para todos:
                  anterior (22 % de falsos positivos donde prometía un 10 %).
   boot_dsharpe   bootstrap de bloque de la diferencia de Sharpe entre dos series.
   boot_dcaida    ídem con la caída máxima, en bloques de un año.
+  boot_mejora    bootstrap de bloque de la mejora relativa del error de una previsión.
   bh             Benjamini-Hochberg (FDR).
   metricas       CAGR, caída máxima y Sharpe SOBRE EL TIPO SIN RIESGO.
   mensual        cierres mensuales sin el mes en curso.
@@ -222,6 +223,23 @@ def boot_dsharpe(e, r, rf=0.0, bloque=None, b=B, semilla=11, ann=12, minimo=24):
     return _resumen(ds, obs, n, 2) | {"p": round(p_dos_colas(ds), 4)}
 
 
+def boot_mejora(perd_ref, perd_mod, bloque, b=2000, semilla=11):
+    """Mejora relativa (%) del error de un modelo frente al de referencia, por bloques."""
+    a, m = np.asarray(perd_ref, float), np.asarray(perd_mod, float)
+    ok = np.isfinite(a) & np.isfinite(m)
+    a, m = a[ok], m[ok]
+    n = len(a)
+    if n < 5 * bloque or a.mean() == 0:
+        return None
+    rng = np.random.default_rng(semilla)
+    ms = np.empty(b)
+    for i in range(0, b, 250):
+        k = min(250, b - i)
+        ix = _indices_bloque(n, bloque, k, rng)
+        ms[i:i + k] = (1.0 - m[ix].mean(axis=1) / a[ix].mean(axis=1)) * 100.0
+    return _resumen(ms, (1.0 - m.mean() / a.mean()) * 100.0, n, 2)
+
+
 def _caida_filas(M):
     eq = np.cumprod(1.0 + np.concatenate([np.zeros((len(M), 1)), M], axis=1), axis=1)
     return (eq / np.maximum.accumulate(eq, axis=1) - 1.0).min(axis=1) * 100.0
@@ -296,6 +314,14 @@ def rf_mensual(indice, sintetico=False):
         return pd.Series(RF_RESPALDO / 12.0, index=indice), True
     full = s.reindex(s.index.union(indice)).ffill().shift(1)
     return (full.reindex(indice).bfill() / 12.0).clip(lower=0.0), False
+
+
+def rf_diario(indice, sintetico=False):
+    """Tipo sin riesgo por SESIÓN (fracción), con el T-bill conocido al cierre del mes anterior."""
+    meses = pd.DatetimeIndex(indice).tz_localize(None).to_period("M").to_timestamp("M").normalize()
+    unicos = pd.DatetimeIndex(sorted(set(meses)))
+    rf, _ = rf_mensual(unicos, sintetico)
+    return pd.Series(rf.reindex(meses).values * 12.0 / 252.0, index=indice)
 
 
 # ------------------------------------------- comparación de estrategias ----

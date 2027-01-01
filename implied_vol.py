@@ -16,16 +16,22 @@ tocar opciones.
 La pregunta honesta NO es si "vender vol siempre" gana (suele ganar: es la prima de
 riesgo de varianza), sino si condicionar por el GARCH MEJORA sobre venderla siempre
 a ciegas. Eso sería batir al mercado. Todo en papel. NO es asesoramiento financiero.
+
+CORRECCIÓN DE ENERO DE 2027: la previsión se quedaba congelada hasta 63 sesiones entre un
+reajuste y el siguiente, y era a 1 día mientras que la implícita y la realizada son a 21.
+Ahora la varianza se actualiza cada sesión y se prevé la media de los 21 días siguientes.
 """
 from __future__ import annotations
 import numpy as np
 import pandas as pd
 
 import data
+import estadistica as es
 
 ANNUAL = float(np.sqrt(252))
 TRAIN = 504
 REFIT = 63
+BLOQUE = 63     # las ventanas de 21 días se solapan: el bloque ha de ser bastante mayor
 H = 21   # horizonte de comparación (~1 mes, el plazo típico de la implícita)
 
 CONFIGS = [
@@ -50,45 +56,37 @@ def _cargar_indice(ticker):
         return None
 
 
-def _garch_forecast(ret_pct, train=TRAIN, refit=REFIT):
-    """Walk-forward GARCH(1,1): vol anualizada (%) prevista a 1 día, sin lookahead."""
+def _garch_forecast(ret_pct, train=TRAIN, refit=REFIT, h=H):
+    """Walk-forward GARCH(1,1)-t: volatilidad anualizada (%) media de las h sesiones SIGUIENTES,
+    con lo sabido al cierre de cada sesión. Los parámetros se reajustan cada `refit` sesiones; la
+    varianza se actualiza en todas."""
     from arch import arch_model
     vals = ret_pct.values
     n = len(vals)
     fc = np.full(n, np.nan)
-    res = None
+    par = None
     for t in range(train, n):
-        if res is None or (t - train) % refit == 0:
+        if par is None or (t - train) % refit == 0:
             try:
-                res = arch_model(vals[:t], mean="Constant", vol="Garch",
-                                 p=1, q=1, dist="t").fit(disp="off")
+                res = arch_model(vals[:t], mean="Constant", vol="Garch", p=1, q=1,
+                                 dist="t", rescale=False).fit(disp="off", show_warning=False)
+                q = res.params
+                par = (float(q["mu"]), float(q["omega"]), float(q["alpha[1]"]), float(q["beta[1]"]))
+                s2 = float(res.conditional_volatility[-1] ** 2)      # varianza de la sesión t-1
+                s2 = par[1] + par[2] * (vals[t - 1] - par[0]) ** 2 + par[3] * s2
             except Exception:
-                res = None
-        if res is None:
-            continue
-        try:
-            f = float(res.forecast(horizon=1, reindex=False).variance.values[-1, 0])
-            fc[t] = np.sqrt(max(f, 1e-9)) * ANNUAL
-        except Exception:
-            pass
+                if par is None:
+                    continue
+        mu, om, al, be = par
+        s2 = om + al * (vals[t] - mu) ** 2 + be * s2                # varianza de la sesión t+1
+        ab = al + be
+        if 0 < ab < 1:
+            lr = om / (1.0 - ab)
+            media = lr + (s2 - lr) * (1.0 - ab ** h) / (1.0 - ab) / h
+        else:
+            media = s2
+        fc[t] = np.sqrt(max(media, 1e-9)) * ANNUAL
     return pd.Series(fc, index=ret_pct.index)
-
-
-def _boot(x, n_boot=2000, bloque=21, seed=7):
-    x = np.asarray(x, float); x = x[np.isfinite(x)]
-    n = len(x)
-    if n < 40:
-        m = float(np.mean(x)) if n else 0.0
-        return m, [round(m, 3), round(m, 3)], 1.0
-    rng = np.random.default_rng(seed)
-    nb = int(np.ceil(n / bloque)); base = np.arange(bloque)
-    med = np.empty(n_boot)
-    for i in range(n_boot):
-        idx = (rng.integers(0, n, size=nb)[:, None] + base[None, :]).ravel() % n
-        med[i] = x[idx].mean()
-    lo, hi = np.percentile(med, [5, 95]); m = float(np.mean(x))
-    p = float(np.mean(med <= 0)) if m > 0 else float(np.mean(med >= 0))
-    return m, [round(float(lo), 3), round(float(hi), 3)], round(min(1.0, 2 * p), 4)
 
 
 def evaluar_vol_implicita(cfg, sintetico=False):
@@ -127,17 +125,18 @@ def evaluar_vol_implicita(cfg, sintetico=False):
     estrategia = np.where(caro, 1.0, -1.0) * vender_siempre     # vende si caro, compra si barato
     mejora = estrategia - vender_siempre                        # ¿aporta el GARCH?
 
-    m_vs, _ic_vs, _ = _boot(vender_siempre)
-    m_es, _ic_es, _ = _boot(estrategia)
-    m_mj, ic_mj, p_mj = _boot(mejora)
+    r_vs, r_es, r_mj = (es.boot_media(x, bloque=BLOQUE) for x in (vender_siempre, estrategia, mejora))
+    m_vs, m_es, m_mj, ic_mj, p_mj = r_vs["m"], r_es["m"], r_mj["m"], r_mj["ic"], r_mj["p"]
+    barato = float(np.mean(~caro) * 100)
     corr = float(np.corrcoef(df["impl"], df["prev"])[0, 1])
     prima = float(np.mean(df["impl"] - df["real"]))
 
     fechas = [d.strftime("%Y-%m-%d") for d in df.index]
-    acum_es = np.cumsum(estrategia); acum_vs = np.cumsum(vender_siempre)
-    PASO = max(1, len(fechas) // 180)
-    curva = [{"fecha": fechas[i], "valor": round(float(acum_es[i]), 1)} for i in range(0, len(fechas), PASO)]
-    curva2 = [{"fecha": fechas[i], "valor": round(float(acum_vs[i]), 1)} for i in range(0, len(fechas), PASO)]
+    # una operación cada 21 sesiones: sumar las diarias contaba cada mes 21 veces
+    ix = np.arange(0, len(fechas), H)
+    acum_es, acum_vs = np.cumsum(estrategia[ix]), np.cumsum(vender_siempre[ix])
+    curva = [{"fecha": fechas[i], "valor": round(float(v), 1)} for i, v in zip(ix, acum_es)]
+    curva2 = [{"fecha": fechas[i], "valor": round(float(v), 1)} for i, v in zip(ix, acum_vs)]
 
     return {
         "id": cfg["id"],
@@ -154,6 +153,7 @@ def evaluar_vol_implicita(cfg, sintetico=False):
             {"k": "Prima de riesgo (implícita − realizada)", "v": f"{prima:+.2f} pts", "tono": ""},
             {"k": "Vender vol siempre (media/op.)", "v": f"{m_vs:+.2f} pts", "tono": ""},
             {"k": "Estrategia GARCH (media/op.)", "v": f"{m_es:+.2f} pts", "tono": ""},
+            {"k": "Días en que el GARCH la ve barata", "v": f"{barato:.0f}%", "tono": ""},
             {"k": "Correlación implícita-GARCH", "v": f"{corr:.2f}", "tono": ""},
             {"k": "Días evaluados", "v": str(len(df)), "tono": ""},
         ],
@@ -167,7 +167,11 @@ def evaluar_vol_implicita(cfg, sintetico=False):
         "curva_sub": ("La línea de color condiciona por el GARCH (vende vol cuando la implícita está "
                       "cara frente a la previsión, compra cuando está barata). La gris vende vol "
                       "siempre (cosecha la prima). Si la de color no supera a la gris, el GARCH no "
-                      "aporta timing sobre lo que el mercado ya sabía. En papel; no es recomendación."),
+                      "aporta timing sobre lo que el mercado ya sabía. Una operación cada 21 sesiones, sin "
+                      "costes. En papel; no es recomendación."),
+        "nota": ("Vender volatilidad gana casi siempre y pierde muchísimo de golpe: la media positiva de la "
+                 "prima es lo que se cobra por asumir ese riesgo, no dinero gratis. Medido en puntos de "
+                 "volatilidad; el resultado real de una posición con opciones sería distinto."),
     }
 
 

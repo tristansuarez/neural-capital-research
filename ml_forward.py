@@ -17,11 +17,18 @@ PROTOCOLO FIJADO DE ANTEMANO (antes de mirar ningún resultado):
 
 Motivo del protocolo: probar muchas configuraciones y quedarse con la mejor
 produce ganadores falsos por azar (multiple testing). Aquí se fija una sola.
+
+CORRECCIONES DE ENERO DE 2027: el modelo y el protocolo no cambian. Se entrenaba dos
+veces lo mismo (una para la rentabilidad y otra para el IC); el efectivo del filtro de
+régimen rendía 0; y se afirmaba que el sesgo de supervivencia no infla el IC, cosa que
+es falsa: que falten las empresas que se hundieron favorece a quien compra castigadas.
 NO es asesoramiento financiero.
 """
 from __future__ import annotations
 import numpy as np
 import pandas as pd
+
+import estadistica as es
 
 H = 21          # horizonte de predicción (días)
 REFIT = 21      # refit del modelo cada N días
@@ -114,21 +121,35 @@ def _panel(sintetico=False):
     return pd.DataFrame(cierres).dropna(how="all").ffill().dropna(axis=1)
 
 
-def _boot(x, n_boot=2000, bloque=21, seed=11):
-    x = np.asarray(x, float); x = x[np.isfinite(x)]
-    n = len(x)
-    if n < 60:
-        m = float(np.mean(x)) if n else 0.0
-        return m, [m, m], 1.0
-    rng = np.random.default_rng(seed)
-    nb = int(np.ceil(n / bloque)); base = np.arange(bloque)
-    med = np.empty(n_boot)
-    for i in range(n_boot):
-        idx = (rng.integers(0, n, size=nb)[:, None] + base[None, :]).ravel() % n
-        med[i] = x[idx].mean()
-    lo, hi = np.percentile(med, [5, 95]); m = float(np.mean(x))
-    p = float(np.mean(med <= 0)) if m > 0 else float(np.mean(med >= 0))
-    return m, [round(float(lo), 4), round(float(hi), 4)], round(min(1.0, 2 * p), 4)
+def _boot(x):
+    """(media, IC90, p) por bloques; periodos de 21 días que no se solapan."""
+    r = es.boot_media(x, minimo=20)
+    if r is None:
+        return float("nan"), [None, None], 1.0
+    return r["m"], r["ic"], r["p"]
+
+
+def _num(v, f="+.2f", suf=""):
+    return "—" if v is None or not np.isfinite(v) else f"{v:{f}}{suf}"
+
+
+def _capacidad(pr, rl, t, ic_lista, top_bot, aciertos_par):
+    """¿Ordena bien? IC de rangos, quintil alto menos bajo y acierto por pares, en un periodo."""
+    v = np.isfinite(pr) & np.isfinite(rl)
+    pr, rl = pr[v], rl[v]
+    if len(pr) < 20:
+        return
+    rp, rr = pd.Series(pr).rank().values, pd.Series(rl).rank().values
+    if np.std(rp) > 0 and np.std(rr) > 0:
+        ic_lista.append(float(np.corrcoef(rp, rr)[0, 1]))
+    alto, bajo = rl[pr >= np.quantile(pr, 0.8)], rl[pr <= np.quantile(pr, 0.2)]
+    if len(alto) >= 3 and len(bajo) >= 3:
+        top_bot.append(float(np.mean(alto) - np.mean(bajo)) * 100)
+    i, j = np.triu_indices(len(pr), 1)                    # todos los pares, no una muestra al azar
+    dp, dr = pr[i] - pr[j], rl[i] - rl[j]
+    m = (dp != 0) & (dr != 0)
+    if m.sum() > 20:
+        aciertos_par.append(float(np.mean(np.sign(dp[m]) == np.sign(dr[m])) * 100))
 
 
 def evaluar_ml(sintetico=False):
@@ -151,6 +172,7 @@ def evaluar_ml(sintetico=False):
 
     modelo = None
     ret_ml, ret_bh, ret_mom, regimen, fechas_op = [], [], [], [], []
+    ic_lista, top_bot, aciertos_par = [], [], []
     # Régimen causal: media del universo por encima de su media de 200 sesiones
     idx_eq = px.mean(axis=1)
     alcista = (idx_eq > idx_eq.rolling(200).mean()).values
@@ -185,6 +207,7 @@ def evaluar_ml(sintetico=False):
                 r_sel = (px.values[t + H, sel] / px.values[t, sel] - 1.0)
                 r_all = (px.values[t + H, ok] / px.values[t, ok] - 1.0)
                 coste = 2 * COST_BPS / 10000.0            # entrada + salida
+                _capacidad(pred[ok], r_all, t, ic_lista, top_bot, aciertos_par)
                 ret_ml.append(float(np.nanmean(r_sel)) - coste)
                 ret_bh.append(float(np.nanmean(r_all)))
                 # benchmark: momentum simple a 12 meses, mismas reglas
@@ -206,7 +229,7 @@ def evaluar_ml(sintetico=False):
     ml = np.array(ret_ml); bh = np.array(ret_bh)
     mom = np.array(ret_mom, dtype=float); reg = np.array(regimen)
     exceso = (ml - bh) * 100.0
-    m_ex, ic_ex, p_ex = _boot(exceso, bloque=1)
+    m_ex, ic_ex, p_ex = _boot(exceso)
     acierto = float(np.mean(ml > bh) * 100)
     cagr_ml = float((np.prod(1 + ml) ** (252 / (H * len(ml))) - 1) * 100)
     cagr_bh = float((np.prod(1 + bh) ** (252 / (H * len(bh))) - 1) * 100)
@@ -215,17 +238,17 @@ def evaluar_ml(sintetico=False):
     # 1) quitar los 5 mejores periodos
     orden = np.argsort(exceso)[::-1]
     keep = np.ones(len(exceso), bool); keep[orden[:5]] = False
-    m_t5, ic_t5, p_t5 = _boot(exceso[keep], bloque=1)
+    m_t5, ic_t5, p_t5 = _boot(exceso[keep])
     # 2) por régimen (causal: índice sobre/bajo su media de 200 sesiones)
-    m_al, _i, p_al = _boot(exceso[reg], bloque=1) if reg.sum() >= 20 else (float('nan'), None, 1.0)
-    m_ba, _i2, p_ba = _boot(exceso[~reg], bloque=1) if (~reg).sum() >= 20 else (float('nan'), None, 1.0)
+    m_al, _i, p_al = _boot(exceso[reg]) if reg.sum() >= 20 else (float('nan'), None, 1.0)
+    m_ba, _i2, p_ba = _boot(exceso[~reg]) if (~reg).sum() >= 20 else (float('nan'), None, 1.0)
     # 3) ¿bate el ML al momentum simple con las mismas reglas?
     okm = np.isfinite(mom)
     if okm.sum() >= 20:
         ex_mom = (mom[okm] - bh[okm]) * 100.0
-        m_mm, _i3, p_mm = _boot(ex_mom, bloque=1)
+        m_mm, _i3, p_mm = _boot(ex_mom)
         dif = (ml[okm] - mom[okm]) * 100.0
-        m_df, ic_df, p_df = _boot(dif, bloque=1)
+        m_df, ic_df, p_df = _boot(dif)
     else:
         m_mm = p_mm = m_df = p_df = float('nan'); ic_df = None
 
@@ -233,12 +256,11 @@ def evaluar_ml(sintetico=False):
         "<br><br><b>Pruebas de robustez (un artefacto no las supera):</b>"
         f"<br>• <b>Sin los 5 mejores periodos</b>: exceso {m_t5:+.2f}%/periodo (p={p_t5}) — "
         f"si aquí desaparece, la ventaja eran cuatro golpes de suerte."
-        f"<br>• <b>Por régimen</b>: mercado alcista {m_al:+.2f}% (p={p_al}, n={int(reg.sum())}) · "
-        f"bajista/lateral {m_ba:+.2f}% (p={p_ba}, n={int((~reg).sum())}) — si solo gana en alcista, "
+        f"<br>• <b>Por régimen</b>: mercado alcista {_num(m_al)}% (p={p_al}, n={int(reg.sum())}) · "
+        f"bajista/lateral {_num(m_ba)}% (p={p_ba}, n={int((~reg).sum())}) — si solo gana en alcista, "
         f"es beta disfrazada de alfa."
         f"<br>• <b>Vs momentum simple</b> (ranking por retorno a 12 meses, mismas reglas): el momentum "
-        f"da {m_mm:+.2f}%/periodo sobre el índice; el ML le saca <b>{m_df:+.2f}%</b> (p={p_df}, "
-        f"IC90 {[round(float(x),2) for x in ic_df] if ic_df else None}) — si no le saca nada, "
+        f"da {_num(m_mm)}%/periodo sobre el índice; el ML le saca <b>{_num(m_df)}%</b> (p={p_df}) — si no le saca nada, "
         f"el ML solo redescubrió el momentum.")
 
     eq_ml = np.cumprod(1 + ml); eq_bh = np.cumprod(1 + bh)
@@ -273,10 +295,10 @@ def evaluar_ml(sintetico=False):
         if m_.sum() < 5:
             continue
         ex = exceso[m_]
-        mm, ic, pp = _boot(ex, bloque=1)
+        mm, ic, pp = _boot(ex)
         filas_reg.append(
             f"<tr><td>{etq}</td><td class='{'pos' if mm > 0 else 'neg'}'>{mm:+.2f}%</td>"
-            f"<td class='est-obs'>[{ic[0]:.2f}, {ic[1]:.2f}]</td>"
+            f"<td class='est-obs'>[{_num(ic[0])}, {_num(ic[1])}]</td>"
             f"<td class='{'pos' if pp <= 0.10 else 'est-obs'}'>{pp}</td>"
             f"<td class='est-obs'>{int(m_.sum())}</td></tr>")
 
@@ -302,88 +324,37 @@ def evaluar_ml(sintetico=False):
     if grave:
         aviso_sup = (
             f"<div class='ch-sub' style='border-left:3px solid #d2566a;padding-left:12px;margin:14px 0'>"
-            f"<b>⚠️ Sesgo de supervivencia grave.</b> De {pedidos} valores pedidos, solo {usados} "
+            f"<b>Sesgo de supervivencia grave.</b> De {pedidos} valores pedidos, solo {usados} "
             f"tienen {ANOS} años de historia continua. Esas {usados} son, por definición, las que "
             f"existían hace {ANOS} años <b>y siguen hoy</b> en el índice: las que quebraron o fueron "
             f"expulsadas no están. Comprar «las que sobrevivieron» gana casi siempre, así que "
             f"<b>cualquier ventaja medida aquí está inflada y no debe tomarse como edge real</b>. "
             f"Con datos gratuitos no hay forma de reconstruir la composición histórica del índice. "
-            f"<br><br>Comprobación: la ventaja de este modelo ha cambiado de signo cada vez que se "
-            f"ha modificado la ventana temporal o el tamaño del universo "
-            f"(+0,59% → +0,17% → −0,05% → {round(m_ex, 2)}%). Un edge real no se comporta así; "
-            f"esa inestabilidad es la firma del ruido y del sesgo, no de una señal.</div>")
-
-    # --- CAPACIDAD PREDICTIVA PURA (independiente del sesgo de supervivencia) ---
-    # No mide cuánto gana, sino si ORDENA bien: ¿acierta qué acciones lo harán mejor
-    # que otras? El sesgo de supervivencia sube el nivel de todas por igual, así que
-    # no infla estas métricas. Es la prueba de capacidad, no de rentabilidad.
-    ic_lista, top_bot, aciertos_par = [], [], []
-    t = MIN_TRAIN
-    modelo_ic = None
-    while t < n - H:
-        if modelo_ic is None or (t - MIN_TRAIN) % REFIT == 0:
-            lim = t - H
-            Xtr = F[:lim].reshape(-1, len(nombres)); ytr = Y[:lim].reshape(-1)
-            msk = np.isfinite(ytr) & np.isfinite(Xtr).all(axis=1)
-            if msk.sum() >= 5000:
-                Xtr, ytr = Xtr[msk], ytr[msk]
-                if len(ytr) > 150000:
-                    sel_ = np.random.default_rng(0).choice(len(ytr), 150000, replace=False)
-                    Xtr, ytr = Xtr[sel_], ytr[sel_]
-                modelo_ic = HistGradientBoostingRegressor(
-                    max_depth=3, max_iter=120, learning_rate=0.05,
-                    min_samples_leaf=200, l2_regularization=1.0, random_state=0)
-                modelo_ic.fit(Xtr, ytr)
-        if modelo_ic is not None and t + H < n:
-            Xt = F[t]; ok_ = np.isfinite(Xt).all(axis=1)
-            real = np.full(k, np.nan)
-            real[ok_] = px.values[t + H, ok_] / px.values[t, ok_] - 1.0
-            val = np.isfinite(real) & ok_
-            if val.sum() >= 20:
-                pr = modelo_ic.predict(Xt[val])
-                rl = real[val]
-                # 1) Information Coefficient: correlación de rangos predicción-realidad
-                rp = pd.Series(pr).rank().values; rr = pd.Series(rl).rank().values
-                if np.std(rp) > 0 and np.std(rr) > 0:
-                    ic_lista.append(float(np.corrcoef(rp, rr)[0, 1]))
-                # 2) top vs bottom: ¿el quintil alto bate al bajo?
-                q_hi, q_lo = np.quantile(pr, 0.8), np.quantile(pr, 0.2)
-                hi_, lo_ = rl[pr >= q_hi], rl[pr <= q_lo]
-                if len(hi_) >= 3 and len(lo_) >= 3:
-                    top_bot.append(float(np.mean(hi_) - np.mean(lo_)) * 100)
-                # 3) acierto por pares: de cada 2 acciones, ¿ordena bien?
-                rng_p = np.random.default_rng(t)
-                idx_a = rng_p.integers(0, val.sum(), 200)
-                idx_b = rng_p.integers(0, val.sum(), 200)
-                dif_p = pr[idx_a] - pr[idx_b]; dif_r = rl[idx_a] - rl[idx_b]
-                mv = (dif_p != 0) & (dif_r != 0)
-                if mv.sum() > 20:
-                    aciertos_par.append(float(np.mean(np.sign(dif_p[mv]) == np.sign(dif_r[mv])) * 100))
-        t += H
+            f"<br><br>Además, en versiones anteriores de esta prueba la ventaja cambió de signo al "
+            f"modificar la ventana temporal o el tamaño del universo (+0,59%, +0,17%, −0,05%; ahora "
+            f"{_num(m_ex)}%). Una ventaja real no se comporta así.</div>")
 
     cap = ""
     if len(ic_lista) >= 24:
-        ic_m, ic_ic, ic_p = _boot(np.array(ic_lista), bloque=1)
-        tb_m, tb_ic, tb_p = _boot(np.array(top_bot), bloque=1) if len(top_bot) >= 24 else (0, [0, 0], 1)
-        ap_m, ap_ic, ap_p = (_boot(np.array(aciertos_par) - 50.0, bloque=1)
-                             if len(aciertos_par) >= 24 else (0, [0, 0], 1))
+        ic_m, ic_ic, ic_p = _boot(ic_lista)
+        tb_m, tb_ic, tb_p = _boot(top_bot)
+        ap_m, ap_ic, ap_p = _boot(np.array(aciertos_par) - 50.0)
+        sh_max = ic_m * np.sqrt(usados * 252 / H)
         veredicto_ic = (
             "<div class='ch-sub' style='margin-top:10px;border-left:3px solid "
             + ("#6ec08a" if ic_m >= 0.03 else "#d2566a") + ";padding-left:12px'>"
-            + (f"<b>SUPERA el umbral.</b> IC = {ic_m:.3f} &ge; 0,03, el minimo explotable segun la "
-               f"ley fundamental de la gestion activa. Sharpe teorico maximo &asymp; "
-               f"{ic_m * np.sqrt(usados):.2f} antes de costes. Merece investigarse mas."
-               if ic_m >= 0.03 else
-               f"<b>NO supera el umbral.</b> IC = {ic_m:.3f} &lt; 0,03, por debajo del minimo "
-               f"explotable. Sharpe teorico maximo &asymp; {ic_m * np.sqrt(usados):.2f} antes de "
-               f"costes (regla de Grinold: Sharpe &asymp; IC x raiz de n). Aunque sea estadisticamente "
-               f"distinto de cero, es demasiado pequeno para sobrevivir a los costes de operarlo.")
-            + " El umbral se fijo ANTES de medir, no despues.</div>")
+            + (f"<b>Supera el umbral.</b> IC = {ic_m:.3f} &ge; 0,03, el mínimo que se fijó de antemano como "
+               f"explotable." if ic_m >= 0.03 else
+               f"<b>No supera el umbral.</b> IC = {ic_m:.3f} &lt; 0,03, el mínimo que se fijó de antemano "
+               f"como explotable. Aunque fuera distinto de cero, es demasiado pequeño para pagar su operativa.")
+            + f" Cota optimista del Sharpe por la regla de Grinold (IC × raíz de las apuestas del año, "
+              f"suponiéndolas independientes, que no lo son): {sh_max:.2f} antes de costes."
+            + "</div>")
 
         cap = (
             "<br><br><b>Capacidad predictiva pura</b> (no mide cuánto gana, sino si ORDENA bien "
-            "las acciones). El sesgo de supervivencia sube el nivel de todas por igual, así que "
-            "aquí no infla el resultado: esta es la prueba de capacidad."
+            "las acciones). Está menos contaminada por el sesgo de supervivencia que la rentabilidad, pero "
+            "no libre de él: faltan justo las empresas que se hundieron."
             "<div class='ops-scroll'><table class='ops'><thead><tr><th>Métrica</th><th>Valor</th>"
             "<th>IC 90%</th><th>p</th><th>Qué significaría tener capacidad</th></tr></thead><tbody>"
             f"<tr><td>Coeficiente de información (IC)</td>"
@@ -403,12 +374,11 @@ def evaluar_ml(sintetico=False):
             f"<td class='est-obs'>&gt; +2 pts sobre el 50% del azar</td></tr>"
             "</tbody></table></div>"
             "<div class='ch-sub' style='margin-top:8px'>Si estas tres métricas rondan cero, el modelo "
-            "no distingue una acción de otra: su rentabilidad viene de estar invertido, no de elegir. "
-            "Si son claramente positivas, hay capacidad real aunque la rentabilidad esté contaminada "
-            "por el sesgo del universo.</div>" + veredicto_ic)
+            "no distingue una acción de otra: su rentabilidad viene de estar invertido, no de elegir.</div>" + veredicto_ic)
 
     # Variante causal: operar solo cuando el régimen es alcista (info conocida ese día)
-    ml_filtrado = np.where(reg, ml, 0.0)     # fuera de mercado en régimen no alcista
+    rf21 = es.rf_diario(pd.DatetimeIndex(fechas_op), sintetico).values * H
+    ml_filtrado = np.where(reg, ml, rf21)    # fuera del mercado el efectivo cobra el tipo corto
     cagr_fil = float((np.prod(1 + ml_filtrado) ** (252 / (H * len(ml_filtrado))) - 1) * 100)
 
     return {
