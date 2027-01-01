@@ -5,8 +5,8 @@ Tres piezas:
   1) walk_forward(): evalua el modelo SIEMPRE fuera de muestra. En cada dia el
      modelo solo ve el pasado; se re-entrena periodicamente. Imposible mirar el
      futuro por construccion.
-  2) Metricas serias: rendimiento neto de costes, Sharpe, maximo drawdown,
-     acierto. El Sharpe es la metrica central porque es ajustada al riesgo.
+  2) Metricas serias: rendimiento neto de costes, Sharpe SOBRE EL TIPO SIN
+     RIESGO, maximo drawdown, acierto.
   3) Significancia por bootstrap de bloques: ¿el Sharpe es distinguible del
      azar? Si pruebas muchos modelos, alguno parecera bueno por suerte. Esto es
      lo que casi nadie hace y lo que separa el laboratorio de un canal de humo.
@@ -15,6 +15,8 @@ Tres piezas:
 from __future__ import annotations
 import numpy as np
 import pandas as pd
+
+import estadistica as es
 
 ANN = 252  # dias de mercado al año
 
@@ -48,17 +50,20 @@ def strategy_returns(weights: pd.DataFrame, prices: pd.DataFrame,
 
 
 def _max_drawdown(equity: pd.Series) -> float:
-    peak = equity.cummax()
+    peak = equity.cummax().clip(lower=1.0)          # el capital inicial también es un máximo
     return float((equity / peak - 1.0).min())
 
 
-def metrics(net_ret: pd.Series, weights: pd.DataFrame | None = None) -> dict:
+def metrics(net_ret: pd.Series, weights: pd.DataFrame | None = None,
+            exceso: pd.Series | None = None) -> dict:
+    """`exceso`: rendimiento menos lo que cuesta financiar la posición neta (ver evaluate)."""
     r = net_ret.dropna()
     n = len(r)
     if n == 0 or r.std(ddof=1) == 0:
         return {"n_dias": n, "sharpe": 0.0, "cagr": 0.0, "vol_anual": 0.0,
                 "max_drawdown": 0.0, "acierto": 0.0, "rotaciones": 0}
-    sharpe = float(r.mean() / r.std(ddof=1) * np.sqrt(ANN))
+    x = r if exceso is None else exceso.reindex(r.index)
+    sharpe = float(x.mean() / x.std(ddof=1) * np.sqrt(ANN))
     equity = (1 + r).cumprod()
     cagr = float(equity.iloc[-1] ** (ANN / n) - 1)
     vol = float(r.std(ddof=1) * np.sqrt(ANN))
@@ -73,9 +78,8 @@ def metrics(net_ret: pd.Series, weights: pd.DataFrame | None = None) -> dict:
 def bootstrap_sharpe_pvalue(net_ret: pd.Series, n_boot: int = 2000,
                             block: int = 20, seed: int = 7) -> dict:
     """
-    Bootstrap de bloques circular. Devuelve el p-valor (una cola) de que el
-    Sharpe sea <= 0 y un intervalo de confianza al 90%. Bloques para respetar
-    la autocorrelacion de los rendimientos.
+    Bootstrap de bloques circular. Devuelve el p-valor (dos colas, como el resto
+    del laboratorio) de que el Sharpe sea 0 y un intervalo de confianza al 90%.
     """
     r = net_ret.dropna().values
     n = len(r)
@@ -90,22 +94,25 @@ def bootstrap_sharpe_pvalue(net_ret: pd.Series, n_boot: int = 2000,
         sample = r[idx][:n]
         sd = sample.std(ddof=1)
         sharpes[b] = sample.mean() / sd * np.sqrt(ANN) if sd > 0 else 0.0
-    p = float(np.mean(sharpes <= 0))
+    p = es.p_dos_colas(sharpes)
     lo, hi = np.percentile(sharpes, [5, 95])
     return {"p_valor": round(p, 4), "ic90": [round(float(lo), 3), round(float(hi), 3)]}
 
 
 def evaluate(df: pd.DataFrame, model, train_window: int, refit_every: int,
-             cost_bps: float = 2.0, equity_points: int = 300) -> dict:
+             cost_bps: float = 2.0, equity_points: int = 300, sintetico: bool = False) -> dict:
     """Ejecuta el walk-forward completo y devuelve el informe del modelo."""
     W = walk_forward(df, model, train_window, refit_every)
     net = strategy_returns(W, df, cost_bps)
-    m = metrics(net, W)
-    sig = bootstrap_sharpe_pvalue(net)
+    # Una posición neta larga inmoviliza capital que podría cobrar el tipo corto: el Sharpe se
+    # calcula sobre lo que gana de más. En un par (largo y corto) la posición neta es casi cero.
+    exceso = net - W.sum(axis=1) * es.rf_diario(net.index, sintetico)
+    m = metrics(net, W, exceso)
+    sig = bootstrap_sharpe_pvalue(exceso)
 
     equity = (1 + net).cumprod()
     step = max(1, len(equity) // equity_points)
-    curve = equity.iloc[::step]
+    curve = equity.iloc[::-step].iloc[::-1]         # desde el final: el último día siempre sale
     curva = [{"fecha": d.strftime("%Y-%m-%d"), "valor": round(float(v), 4)}
              for d, v in curve.items()]
 
@@ -122,9 +129,10 @@ def evaluate(df: pd.DataFrame, model, train_window: int, refit_every: int,
 
     def pct(x): return f"{x*100:.1f}%"
     return {
+        "dias_activos": round(float((W.abs().sum(axis=1) > 1e-9).mean()), 4),
         "modelo": model.name,
         "descripcion": model.description,
-        "headline": {"valor": m["sharpe"], "etiqueta": "Sharpe (anualizado, fuera de muestra)",
+        "headline": {"valor": m["sharpe"], "etiqueta": "Sharpe sobre el tipo sin riesgo (anualizado, fuera de muestra)",
                      "sufijo": "", "decimales": 2},
         "significancia": {"p_valor": sig["p_valor"], "ic90": sig["ic90"], "etiqueta": "Sharpe"},
         "cards": [

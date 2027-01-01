@@ -24,7 +24,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-import figuras   # reutilizamos _boot_media y _bh
+import estadistica as es
 
 HZ = [5, 10, 21, 63]
 LAB = {5: "1 sem", 10: "2 sem", 21: "1 mes", 63: "3 meses"}
@@ -88,59 +88,44 @@ def _eventos_reversion(c, umbral=-0.10, w=5, lb=15):
 
 
 def _medir(px, eventos_fn, nombre, color, razon):
-    acc = {h: [] for h in HZ}
-    n_ev = 0
+    est = es.EstudioEventos(HZ)
     for tk in px.columns:
-        c = px[tk].dropna().values
-        if len(c) < 300:
+        serie = px[tk].dropna()
+        if len(serie) < 300:
             continue
-        m = len(c)
-        base = {h: float(np.nanmean(c[h:] / c[:-h] - 1.0)) for h in HZ}
-        for (i, d) in eventos_fn(c):
-            n_ev += 1
-            for h in HZ:
-                if i + h < m:
-                    acc[h].append(d * (c[i + h] / c[i] - 1.0 - base[h]) * 100.0)
-    pts = []
-    for h in HZ:
-        x = acc[h]
-        if len(x) < 40:
-            continue
-        mm, ic, p1 = figuras._boot_media(x, bloque=max(10, h // 2))
-        pts.append({"h": h, "etiqueta": LAB[h], "valor": round(mm, 2), "ic_lo": round(ic[0], 2),
-                    "ic_hi": round(ic[1], 2), "n": len(x), "p": min(1.0, 2 * p1)})
+        est.añade(tk, es.dias_ordinales(serie.index), serie.values, {"ev": eventos_fn(serie.values)})
+    res = est.mide()
+    pts = [es.punto(LAB[h], res[("ev", h)]) for h in HZ if res.get(("ev", h))]
     if not pts:
         return None
-    return {"tipo": nombre, "nombre": nombre, "color": color, "n_eventos": n_ev,
+    return {"tipo": nombre, "nombre": nombre, "color": color, "n_eventos": est.n_eventos("ev"),
             "razon": razon, "puntos": pts}
 
 
 def _medir_estacional(px):
-    """H3: exceso del retorno mensual de cada mes frente a la media de todos."""
-    men = px.resample("ME").last()
+    """H3: exceso del retorno de cada mes frente a la media de todos. La unidad es el AÑO: los
+    80 valores de un mismo septiembre comparten mercado y cuentan como una observación."""
+    men = es.mensual(px)
     ret = (men / men.shift(1) - 1.0).dropna(how="all")
     if len(ret) < 60:
         return None
-    todos = ret.values.flatten()
-    todos = todos[np.isfinite(todos)]
-    base = float(np.mean(todos))
+    base = float(np.nanmean(ret.values))
     pts, n_ev = [], 0
     for mes, etq in [(1, "enero"), (5, "mayo"), (9, "septiembre"), (12, "diciembre")]:
-        x = ret[ret.index.month == mes].values.flatten()
-        x = x[np.isfinite(x)]
-        if len(x) < 40:
-            continue
-        n_ev += len(x)
-        ex = (x - base) * 100.0
-        mm, ic, p1 = figuras._boot_media(ex, bloque=10)
-        pts.append({"h": mes, "etiqueta": etq, "valor": round(mm, 2), "ic_lo": round(ic[0], 2),
-                    "ic_hi": round(ic[1], 2), "n": len(x), "p": min(1.0, 2 * p1)})
+        sub = ret[ret.index.month == mes]
+        x = sub.values.flatten()
+        anio = np.repeat(sub.index.year.values, sub.shape[1])
+        r = es.boot_grupos((x - base) * 100.0, anio)
+        if r:
+            n_ev += r["n"]
+            pts.append(es.punto(f"{etq} ({r['g']} años)", r))
     if not pts:
         return None
     return {"tipo": "estacionalidad", "nombre": "H3 · Estacionalidad (mes del año)",
             "color": "#88c0d0", "n_eventos": n_ev,
             "razon": ("Efecto enero (ventas fiscales de diciembre que se revierten) y «sell in May» "
-                      "(flujos estivales). Exceso del mes frente a la media de todos los meses."),
+                      "(flujos estivales). Exceso del mes frente a la media de todos los meses, con el año "
+                      "como unidad independiente."),
             "puntos": pts}
 
 
@@ -152,9 +137,8 @@ def _boot_simple(x, n_boot=3000, seed=13):
     rng = np.random.default_rng(seed)
     ms = np.array([x[rng.integers(0, k, k)].mean() for _ in range(n_boot)])
     lo, hi = np.percentile(ms, [5, 95]); m = float(np.mean(x))
-    p = float(np.mean(ms <= 0)) if m > 0 else float(np.mean(ms >= 0))
     return {"n": k, "media": round(m, 2), "ic": [round(float(lo), 2), round(float(hi), 2)],
-            "p": round(min(1.0, 2 * p), 4), "positivos": int(np.sum(x > 0))}
+            "p": round(es.p_dos_colas(ms), 4), "positivos": int(np.sum(x > 0))}
 
 
 def robustez_reversion(px, h=63, umbral=-0.10, w=5, lb=15, coste_pct=1.0):
@@ -237,6 +221,7 @@ def backtest_hipotesis(sintetico=False):
                 ("Tras una caída fuerte y rápida, debería haber rebote: las ventas forzadas "
                  "(liquidez, margin calls) empujan el precio por debajo de su valor."))
     if b2:
+        b2["alerta"] = "supervivencia"
         bloques.append(b2)
     b3 = _medir_estacional(px)
     if b3:
@@ -245,14 +230,7 @@ def backtest_hipotesis(sintetico=False):
         return None
 
     # Corrección CONJUNTA por multiple-testing sobre TODAS las celdas probadas
-    todas = [(bi, pi) for bi, b in enumerate(bloques) for pi, _p in enumerate(b["puntos"])]
-    pvals = [bloques[bi]["puntos"][pi]["p"] for bi, pi in todas]
-    mask = figuras._bh(pvals, q=0.10)
-    for (bi, pi), ok in zip(todas, mask):
-        p = bloques[bi]["puntos"][pi]
-        p["sig_cruda"] = bool(p["ic_lo"] > 0 or p["ic_hi"] < 0)
-        p["sig_fdr"] = bool(ok)
-    n_fdr = int(np.sum(mask))
+    n_celdas, favor, contra = es.cerrar_lote(bloques)
 
     for b in bloques:
         b["nombre"] = f"{b['nombre']} · {b['n_eventos']} eventos"
@@ -315,13 +293,16 @@ def backtest_hipotesis(sintetico=False):
                   "datos y medidas como exceso sobre la tasa base. «Ventaja» positiva = la hipótesis "
                   "se cumple. Cada bloque incluye su razón teórica."),
         "figuras": bloques,
-        "n_celdas": len(pvals),
-        "n_fdr": n_fdr,
-        "nota_fdr": (f"Se prueban {len(pvals)} combinaciones hipótesis×horizonte A LA VEZ. La corrección "
+        "n_celdas": n_celdas,
+        "n_fdr": favor + contra,
+        "n_favor": favor,
+        "nota_fdr": (f"Se prueban {n_celdas} combinaciones hipótesis×horizonte A LA VEZ. La corrección "
                      f"de Benjamini-Hochberg (FDR 10%) se aplica al CONJUNTO, porque probar varias "
-                     f"hipótesis sube el listón de todas: {n_fdr} sobreviven. Sin esa corrección, "
-                     f"probar muchas cosas garantiza encontrar «ganadoras» por azar."),
+                     f"hipótesis sube el listón de todas: <b>{favor}</b> sobreviven a favor y "
+                     f"<b>{contra}</b> en contra. Cada prueba cuenta periodos, no acciones."),
         "nota": ("Anomalías documentadas en la literatura, testeadas aquí con datos propios y sin "
                  "búsqueda de parámetros: umbrales fijados de antemano (gap 5%, caída 10% en 5 días). "
+                 "<b>Sesgo de supervivencia:</b> el universo son empresas que HOY siguen en el S&P 500; "
+                 "las que cayeron un 10% y nunca se recuperaron no están, y eso infla sobre todo H2. "
                  "El veredicto se acepta tal cual. No es recomendación de inversión." + rob_txt),
     }

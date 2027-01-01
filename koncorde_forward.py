@@ -2,20 +2,26 @@
 koncorde_forward.py
 ===================
 Convierte el forward-test del KONCORDE (su senales_log.csv en vivo) en un
-experimento del laboratorio, con el mismo esquema que los demas modelos.
+experimento del laboratorio.
 
 Por que forward-test y no backtest historico: backtestear el indicador sobre
-los componentes ACTUALES del S&P 500 introduce sesgo de supervivencia (solo
-pruebas las empresas que sobrevivieron hasta hoy), que infla los resultados. El
-forward-test registra las senales en el momento, sin esa trampa. Por eso es la
-forma honesta de medir el KONCORDE; su contrapartida es que el tamano muestral
-crece despacio, con el tiempo.
+los componentes ACTUALES del S&P 500 introduce sesgo de supervivencia. El
+forward-test registra las senales en el momento, sin esa trampa.
 
 Regla de cada operacion (operando el KONCORDE como dicta el indicador):
   compra a la apertura del dia siguiente a la senal de COMPRA y vende a la
   apertura siguiente a la senal de VENTA (el marron cruza su media a la baja),
-  con 0.10% de comision; se compara con meter el mismo dinero en el S&P 500 en
-  las MISMAS fechas, para aislar la senal del mercado.
+  con 0,10% de comision ida y vuelta.
+
+Como se mide: en TIEMPO DE CALENDARIO. Cada dia se reparte el dinero por igual
+entre las posiciones abiertas y se compara con el S&P 500 en los mismos tramos.
+Asi, treinta compras hechas el mismo dia son una sola apuesta diaria, no treinta
+observaciones, y el bootstrap de bloque trabaja sobre dias.
+
+RECUPERACION DE ENERO DE 2027. Entre el 29 de junio de 2026 y enero de 2027 un fallo
+del flujo de publicacion impidio guardar senales_log.csv, y esta pagina mostraba cero
+senales. Se ha reconstruido con los mensajes que el bot publico en el canal, que
+llevan fecha y hora de Telegram (columna `origen`). No falta ni sobra ninguna.
 """
 
 from __future__ import annotations
@@ -26,140 +32,107 @@ from datetime import datetime, timedelta
 import numpy as np
 import pandas as pd
 
-CAPITAL = 1000       # € imaginarios por senal
-HORIZONTE = 20       # sesiones hasta la venta
+import estadistica as es
+
 COSTE = 0.10         # % comision ida y vuelta
 LOG_CSV = "senales_log.csv"
+MIN_SESIONES = 60    # antes de esto no se calcula significacion
+MAX_OPS_WEB = 80     # la tabla de la web; el registro completo esta en el CSV
 
 
-def _bootstrap_mean(x, n_boot=2000, seed=7):
-    x = np.asarray([v for v in x if v is not None], dtype=float)
-    if len(x) < 3:
-        return {"p_valor": 1.0, "ic90": [0.0, 0.0]}
-    rng = np.random.default_rng(seed)
-    means = np.array([rng.choice(x, len(x), replace=True).mean() for _ in range(n_boot)])
-    p = float(np.mean(means <= 0))
-    lo, hi = np.percentile(means, [5, 95])
-    return {"p_valor": round(p, 4), "ic90": [round(float(lo), 3), round(float(hi), 3)]}
-
-
-def _precios(ticker, desde):
-    import yfinance as yf
-    try:
-        df = yf.download(ticker, start=desde, auto_adjust=True, progress=False)
-        if isinstance(df.columns, pd.MultiIndex):
-            df.columns = df.columns.get_level_values(0)
-        return df if not df.empty else None
-    except Exception:
-        return None
-
-
-def _forward_test_real(csv_path):
-    """Forward-test del KONCORDE operado COMO DICTA EL INDICADOR: compra en la
-    apertura siguiente a la señal de compra y vende en la apertura siguiente a la
-    señal de venta (el marrón cruza su media a la baja). Devuelve trades, curva,
-    totales y la lista de operaciones."""
-    import escaner_senales_telegram as esc   # reutiliza el cálculo del indicador
-    filas = list(csv.DictReader(open(csv_path, encoding="utf-8")))
-    señales, vistas = [], set()
-    for f in filas:
-        clave = (f.get("ticker"), f.get("fecha"))
-        if clave in vistas or not all(clave):
-            continue
-        vistas.add(clave)
-        try:
-            precio = float(f.get("precio") or 0) or None
-        except Exception:
-            precio = None
-        señales.append({"ticker": f["ticker"], "fecha": f["fecha"], "precio": precio})
-    if not señales:
-        return [], ([], []), 0, 0, []
-
-    fmin = min(s["fecha"] for s in señales)
-    # margen amplio hacia atrás para "calentar" el indicador (ventanas de hasta 90 sesiones)
-    desde = (datetime.strptime(fmin, "%Y-%m-%d") - timedelta(days=420)).strftime("%Y-%m-%d")
-    idx = _precios("^GSPC", desde)
-    idx_open = idx["Open"] if idx is not None else None
-
-    cache, cerradas, ops = {}, [], []
-    for s in señales:
-        tk = s["ticker"]
-        op = {"ticker": tk, "fecha": s["fecha"], "precio": s["precio"],
-              "estado": "en observación", "salida": None, "fecha_salida": None, "retorno": None}
-        if tk not in cache:
-            df = _precios(tk, desde)
-            cache[tk] = esc.koncorde(df) if df is not None else None
-        kdf = cache[tk]
-        if kdf is not None:
+def leer_senales(csv_path=LOG_CSV):
+    """Señales de compra registradas, sin repetir (ticker, sesión)."""
+    if not os.path.exists(csv_path):
+        return []
+    out, vistas = [], set()
+    with open(csv_path, encoding="utf-8") as fh:
+        for f in csv.DictReader(fh):
+            clave = (f.get("ticker"), f.get("fecha"))
+            if not all(clave) or clave in vistas:
+                continue
+            vistas.add(clave)
             try:
-                fechas = kdf.index
-                marron = kdf["marron"].values
-                media = kdf["media"].values
-                pos = fechas.searchsorted(pd.Timestamp(s["fecha"]) + timedelta(days=1))
-                if pos < len(kdf):
-                    entrada = float(kdf["Open"].iloc[pos]); fent = fechas[pos]
-                    # primera señal de VENTA tras la entrada: marrón cruza su media a la baja
-                    sell = None
-                    for t in range(pos + 1, len(kdf)):
-                        a, b, pa, pb = marron[t], media[t], marron[t-1], media[t-1]
-                        if np.isfinite(a) and np.isfinite(b) and np.isfinite(pa) and np.isfinite(pb):
-                            if a < b and pa >= pb:
-                                sell = t; break
-                    if sell is not None and sell + 1 < len(kdf):   # se ejecuta la salida a la apertura siguiente
-                        salida = float(kdf["Open"].iloc[sell + 1]); fsal = fechas[sell + 1]
-                        ret = (salida / entrada - 1.0) * 100 - COSTE
-                        ret_idx = None
-                        if idx_open is not None:
-                            try:
-                                ret_idx = (float(idx_open.asof(fsal)) / float(idx_open.asof(fent)) - 1.0) * 100
-                            except Exception:
-                                ret_idx = None
-                        cerradas.append((fsal, ret, ret_idx))
-                        op.update({"estado": "cerrada", "salida": round(salida, 2),
-                                   "fecha_salida": fsal.strftime("%Y-%m-%d"), "retorno": round(ret, 2)})
-                    # si no hay señal de venta todavía, sigue "en observación"
-            except Exception:
-                pass
+                precio = float(f.get("precio") or 0) or None
+            except ValueError:
+                precio = None
+            out.append({"ticker": clave[0], "fecha": clave[1], "precio": precio})
+    return out
+
+
+def primera_venta(k, desde_pos):
+    """Posición de la primera vela posterior a `desde_pos` en que el marrón cruza su media a la baja."""
+    m, med = k["marron"].values, k["media"].values
+    for t in range(desde_pos + 1, len(k)):
+        if np.isfinite([m[t], med[t], m[t - 1], med[t - 1]]).all() and m[t] < med[t] and m[t - 1] >= med[t - 1]:
+            return t
+    return None
+
+
+def operar(senales, datos, indice):
+    """Simula cada señal. Devuelve (operaciones, {día: [(retorno, retorno del índice), ...]})."""
+    import escaner_senales_telegram as esc
+    kon, diario, ops = {}, {}, []
+    io, ic = indice["Open"], indice["Close"]
+    for s in senales:
+        tk = s["ticker"]
+        op = {**s, "estado": "sin precio", "salida": None, "fecha_salida": None, "retorno": None}
         ops.append(op)
+        if tk not in datos:
+            continue
+        if tk not in kon:
+            d = datos[tk]
+            kon[tk] = esc.koncorde(d[d.index.isin(indice.index)])
+        k = kon[tk]
+        i = k.index.searchsorted(pd.Timestamp(s["fecha"]) + timedelta(days=1))
+        if i >= len(k):
+            op["estado"] = "compra a la próxima apertura"
+            continue
+        v = primera_venta(k, i)
+        fin = v + 1 if v is not None and v + 1 < len(k) else None
+        o, c, f = k["Open"].values, k["Close"].values, k.index
+        ult = fin if fin is not None else len(k) - 1
+        for t in range(i, ult + 1):
+            if fin is not None and t == fin:
+                r, b = o[t] / c[t - 1] - 1, io[f[t]] / ic[f[t - 1]] - 1
+            elif t == i:
+                r, b = c[t] / o[t] - 1, ic[f[t]] / io[f[t]] - 1
+            else:
+                r, b = c[t] / c[t - 1] - 1, ic[f[t]] / ic[f[t - 1]] - 1
+            r -= (COSTE / 200.0) * ((t == i) + (fin is not None and t == fin))
+            diario.setdefault(f[t], []).append((float(r), float(b)))
+        pe, ps = float(o[i]), float(o[fin]) if fin is not None else float(c[-1])
+        ret = (ps / pe - 1) * 100 - COSTE
+        ref = (float(io[f[fin]]) if fin is not None else float(ic[f[-1]])) / float(io[f[i]]) * 100 - 100
+        if v is not None:
+            op.update({"fecha_venta": f[v].strftime("%Y-%m-%d"), "precio_venta": float(c[v])})
+        op.update({"estado": "cerrada" if fin is not None else "abierta", "retorno": round(ret, 2),
+                   "indice": round(ref, 2), "sesiones": int(ult - i)})
+        if fin is not None:
+            op.update({"salida": round(ps, 2), "fecha_salida": f[fin].strftime("%Y-%m-%d")})
+    return ops, diario
 
-    cerradas.sort(key=lambda x: x[0])
-    ops.sort(key=lambda o: o["fecha"], reverse=True)
-    n_open = len(señales) - len(cerradas)   # todo lo no cerrado sigue en observación
-    return cerradas, _curvas(cerradas), len(señales), n_open, ops
 
-
-def _forward_test_sintetico(seed=3):
-    """Operaciones ficticias para probar el motor sin red: exceso centrado en ~0."""
+def _sinteticas(seed=3):
+    """Señales al azar sobre precios inventados, para probar el motor sin red."""
     rng = np.random.default_rng(seed)
-    base = datetime(2024, 1, 10)
-    cerradas = []
-    for i in range(26):
-        fsal = base + timedelta(days=14 * i)
-        ret_idx = float(rng.normal(0.5, 3.0))
-        ret = ret_idx + float(rng.normal(-0.1, 4.0))  # sin ventaja real sobre el indice
-        cerradas.append((pd.Timestamp(fsal), ret, ret_idx))
-    return cerradas, _curvas(cerradas), 31, 5, []
-
-
-def _curvas(cerradas):
-    """Curva de beneficio acumulado en € para estrategia e indice."""
-    curva, curva2 = [], []
-    acum_e = acum_i = 0.0
-    for fsal, re, ri in cerradas:
-        acum_e += CAPITAL * re / 100
-        if ri is not None:
-            acum_i += CAPITAL * ri / 100
-        f = fsal.strftime("%Y-%m-%d")
-        curva.append({"fecha": f, "valor": round(acum_e, 1)})
-        curva2.append({"fecha": f, "valor": round(acum_i, 1)})
-    return curva, curva2
+    idx = pd.bdate_range(end=datetime.now(), periods=560)
+    def serie():
+        c = 100 * np.exp(np.cumsum(rng.normal(3e-4, 0.015, len(idx))))
+        o = c * (1 + rng.normal(0, 0.004, len(idx)))
+        return pd.DataFrame({"Open": o, "High": np.maximum(o, c) * 1.006, "Low": np.minimum(o, c) * 0.994,
+                             "Close": c, "Volume": rng.integers(1e6, 9e6, len(idx)).astype(float)}, idx)
+    datos = {f"SYN{i}": serie() for i in range(20)}
+    sen = [{"ticker": f"SYN{rng.integers(0, 20)}", "fecha": idx[int(p)].strftime("%Y-%m-%d"), "precio": 100.0}
+           for p in sorted(rng.integers(420, 555, 80))]
+    return sen, datos, serie()
 
 
 def _op_cols_koncorde():
     return [{"k": "fecha", "t": "Señal"}, {"k": "ticker", "t": "Valor"},
             {"k": "precio", "t": "Cierre señal"}, {"k": "estado", "t": "Estado"},
             {"k": "fecha_salida", "t": "Salida"},
-            {"k": "retorno", "t": "Retorno", "sufijo": "%"}]
+            {"k": "retorno", "t": "Retorno", "sufijo": "%"},
+            {"k": "indice", "t": "S&P 500", "sufijo": "%"}]
 
 
 def operaciones_plata(csv_path="senal_plata_log.csv"):
@@ -170,24 +143,18 @@ def operaciones_plata(csv_path="senal_plata_log.csv"):
     if not os.path.exists(csv_path):
         return [], cols
     ops = []
-    for f in csv.DictReader(open(csv_path, encoding="utf-8")):
-        acc_p = (f.get("accion_plata") or "").upper()
-        acc_o = "VENDER" if "COMPRAR" in acc_p else ("COMPRAR" if "VENDER" in acc_p else "—")
-        ops.append({"fecha": f.get("fecha"), "z": f.get("z"),
-                    "accion_plata": acc_p or "—", "accion_oro": acc_o,
-                    "ratio_oro_plata": f.get("ratio_oro_plata")})
+    with open(csv_path, encoding="utf-8") as fh:
+        for f in csv.DictReader(fh):
+            acc_p = (f.get("accion_plata") or "").upper()
+            acc_o = "VENDER" if "COMPRAR" in acc_p else ("COMPRAR" if "VENDER" in acc_p else "—")
+            ops.append({"fecha": f.get("fecha"), "z": f.get("z"),
+                        "accion_plata": acc_p or "—", "accion_oro": acc_o,
+                        "ratio_oro_plata": f.get("ratio_oro_plata")})
     ops.sort(key=lambda o: o.get("fecha") or "", reverse=True)
     return ops, cols
 
 
 def evaluar_koncorde(csv_path=LOG_CSV, sintetico=False):
-    if sintetico:
-        cerradas, (curva, curva2), n_sen, n_open, ops = _forward_test_sintetico()
-    elif os.path.exists(csv_path):
-        cerradas, (curva, curva2), n_sen, n_open, ops = _forward_test_real(csv_path)
-    else:
-        cerradas, curva, curva2, n_sen, n_open, ops = [], [], [], 0, 0, []
-
     base = {
         "id": "koncorde", "etiqueta": "KONCORDE (S&P 500)",
         "tipo": "Análisis técnico · forward-test en vivo",
@@ -195,55 +162,76 @@ def evaluar_koncorde(csv_path=LOG_CSV, sintetico=False):
         "descripcion": ("Señal KONCORDE V3 (Blai5 + régimen de Fosback) medida en "
                         "vivo, sin sesgo de supervivencia."),
     }
+    if sintetico:
+        senales, datos, indice = _sinteticas()
+    else:
+        import data
+        senales = leer_senales(csv_path)
+        if not senales:
+            return base | {"sin_datos": True, "sin_datos_txt": "Todavía no hay señales registradas."}
+        # margen hacia atrás para "calentar" el indicador (ventanas de hasta 90 sesiones)
+        desde = (datetime.strptime(min(s["fecha"] for s in senales), "%Y-%m-%d") - timedelta(days=420)).strftime("%Y-%m-%d")
+        datos = data.descargar_ohlcv([s["ticker"] for s in senales] + ["SPY"], desde)
+        indice = datos.pop("SPY", None)
+        if indice is None:
+            return base | {"sin_datos": True, "sin_datos_txt": "Yahoo no ha servido el índice en esta ejecución."}
+    ops, diario = operar(senales, datos, indice)
+    ops.sort(key=lambda o: o["fecha"], reverse=True)
+    estados = {e: [o for o in ops if o["estado"] == e] for e in {o["estado"] for o in ops}}
+    cerradas, abiertas = estados.get("cerrada", []), estados.get("abierta", [])
+    sin_precio = sorted({o["ticker"] for o in estados.get("sin precio", [])})
+    comun = {"operaciones": ops[:MAX_OPS_WEB], "op_cols": _op_cols_koncorde(),
+             "operaciones_total": len(ops)}
+    if len(diario) < 5:
+        return base | comun | {"sin_datos": True,
+                               "sin_datos_txt": f"{len(ops)} señales registradas; aún no hay sesiones que medir."}
 
-    if len(cerradas) < 3:
-        base.update({
-            "sin_datos": True,
-            "sin_datos_txt": (
-                f"El forward-test tiene {n_open} señal(es) en observación y "
-                f"{len(cerradas)} operación(es) cerrada(s). Cada posición se cierra cuando "
-                f"el indicador da señal de venta (el marrón cruza su media a la baja); el "
-                f"veredicto aparecerá cuando se cierren unas cuantas. Señales totales "
-                f"registradas: {n_sen}."),
-            "cards": [
-                {"k": "En observación", "v": str(n_open), "tono": ""},
-                {"k": "Operaciones cerradas", "v": str(len(cerradas)), "tono": ""},
-                {"k": "Señales totales", "v": str(n_sen), "tono": ""},
-            ],
-            "operaciones": ops,
-            "op_cols": _op_cols_koncorde(),
-        })
-        return base
+    dias = sorted(diario)
+    # media por día de las posiciones abiertas; un día sin posiciones no suma ni resta
+    r = pd.Series([np.mean([x[0] for x in diario[d]]) for d in dias], dias)
+    b = pd.Series([np.mean([x[1] for x in diario[d]]) for d in dias], dias)
+    ce, cb = (1 + r).cumprod(), (1 + b).cumprod()
+    sig = es.boot_media((r - b) * 100 * 21, bloque=10, minimo=MIN_SESIONES)
+    dif = float(ce.iloc[-1] / cb.iloc[-1] - 1) * 100
+    ganan = np.mean([o["retorno"] > o["indice"] for o in cerradas]) * 100 if cerradas else 0.0
+    exc = [o["retorno"] - o["indice"] for o in cerradas]
+    abierto = [len(diario[d]) for d in dias]
 
-    rets = [c[1] for c in cerradas]
-    rets_idx = [c[2] for c in cerradas if c[2] is not None]
-    exceso = [c[1] - c[2] for c in cerradas if c[2] is not None]
-    mean_exc = float(np.mean(exceso)) if exceso else 0.0
-    sig = _bootstrap_mean(exceso)
-
-    def pct(x): return f"{x:+.2f}%"
-    base.update({
-        "headline": {"valor": round(mean_exc, 2),
-                     "etiqueta": "Exceso medio por operación vs S&P 500",
-                     "sufijo": "%", "decimales": 2},
-        "significancia": {"p_valor": sig["p_valor"], "ic90": sig["ic90"],
-                          "etiqueta": "exceso medio (%)"},
+    def pct(x):
+        return f"{x:+.2f}%"
+    return base | comun | {
+        "headline": {"valor": round(dif, 2), "sufijo": "%", "decimales": 2,
+                     "etiqueta": "Cartera de señales frente al S&P 500, acumulado desde el inicio"},
+        "significancia": ({"p_valor": sig["p"], "ic90": sig["ic"], "etiqueta": "ventaja media, en % al mes"} if sig else
+                          {"p_valor": None, "ic90": None, "pendiente": True,
+                           "etiqueta": f"{len(dias)} de las {MIN_SESIONES} sesiones mínimas para medir la significación"}),
         "cards": [
+            {"k": "Señales registradas", "v": str(len(ops)), "tono": ""},
             {"k": "Operaciones cerradas", "v": str(len(cerradas)), "tono": ""},
-            {"k": "Aciertos", "v": f"{100*np.mean([1 if r>0 else 0 for r in rets]):.0f}%", "tono": ""},
-            {"k": "Retorno medio estrategia", "v": pct(float(np.mean(rets))),
-             "tono": "pos" if np.mean(rets) >= 0 else "neg"},
-            {"k": "Retorno medio S&P 500", "v": pct(float(np.mean(rets_idx))) if rets_idx else "—", "tono": ""},
-            {"k": "En observación", "v": str(n_open), "tono": ""},
-            {"k": "Señales totales", "v": str(n_sen), "tono": ""},
+            {"k": "Abiertas ahora", "v": str(len(abiertas)), "tono": ""},
+            {"k": "Cerradas que baten al índice", "v": f"{ganan:.0f}%", "tono": ""},
+            {"k": "Ventaja media por operación cerrada", "v": pct(float(np.mean(exc))) if exc else "—",
+             "tono": ("pos" if np.mean(exc) >= 0 else "neg") if exc else ""},
+            {"k": "Posiciones abiertas a la vez (media)", "v": f"{np.mean(abierto):.0f}", "tono": ""},
         ],
-        "diagnostico": {"salida": "marrón cruza su media a la baja", "coste": "0.1%"},
-        "curva": curva,
-        "curva2": {"nombre": "S&P 500", "datos": curva2},
-        "curva_unidad": "€", "curva_base": 0.0,
-        "curva_titulo": "Forward-test: estrategia vs S&P 500",
-        "curva_sub": f"Beneficio acumulado en papel ({CAPITAL} € por señal), mismas fechas que el índice.",
-        "operaciones": ops,
-        "op_cols": _op_cols_koncorde(),
-    })
-    return base
+        "diagnostico": {},
+        "curvas": [
+            {"nombre": "Cartera KONCORDE", "color": "#5fb7c4", "datos": _puntos(ce)},
+            {"nombre": "S&P 500 en los mismos tramos", "color": "#8b95a1", "datos": _puntos(cb)}],
+        "curva_base": 1.0, "curva_unidad": "×",
+        "curva_titulo": "Un dólar repartido entre las señales abiertas",
+        "curva_sub": ("Cada día el dinero se reparte por igual entre todas las posiciones abiertas y se compara con "
+                      "el S&P 500 en los mismos tramos, con dividendos."),
+        "nota": ("Compra a la apertura siguiente a la señal y venta a la apertura siguiente a que el marrón cruce su "
+                 f"media a la baja; comisión de {COSTE:.2f}% por operación completa. <b>Recuperación de enero de 2027:</b> "
+                 "un fallo de publicación impidió guardar el registro durante seis meses y esta página mostraba cero "
+                 "señales; se ha reconstruido con los mensajes fechados del canal de Telegram. "
+                 + (f"Sin precio en Yahoo: {', '.join(sin_precio[:12])}{' y otros' if len(sin_precio) > 12 else ''}. " if sin_precio else "")
+                 + "No es recomendación de inversión."),
+        "resumen_vivo": {"texto": f"{dif:+.2f}% frente al S&P 500 en {len(ops)} señales", "difs": {"koncorde": round(dif, 2)},
+                         "sesiones": len(dias), "p": sig["p"] if sig else None, "operaciones": len(ops)},
+    }
+
+
+def _puntos(s):
+    return [{"fecha": d.strftime("%Y-%m-%d"), "valor": round(float(v), 4)} for d, v in s.items()]

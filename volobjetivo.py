@@ -5,9 +5,8 @@ volobjetivo.py — Tres hipótesis nuevas, cada una con su razón previa.
   V1. VOLATILIDAD OBJETIVO. Escalar la exposición para mantener la volatilidad de
       la cartera constante: cuando el mercado se agita, reducir; cuando se calma,
       aumentar. RAZÓN: no requiere predecir dirección, solo volatilidad — y este
-      laboratorio ya demostró que la volatilidad SÍ es predecible (GARCH con
-      correlación 0,93 frente a la realizada). Es la aplicación directa del único
-      edge sólido encontrado. Además la volatilidad agrupa (los días agitados van
+      laboratorio ya demostró que la volatilidad SÍ es predecible (el GARCH bate
+      al modelo ingenuo en los cinco metales). Es la aplicación directa de eso. Además la volatilidad agrupa (los días agitados van
       juntos), así que la señal es persistente.
 
   V2. MOMENTUM ENTRE CLASES DE ACTIVO. Cada mes, mantener las 3 clases con mejor
@@ -27,7 +26,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-import figuras
+import estadistica as es
 
 ANOS = 20
 COSTE = 0.05
@@ -64,45 +63,7 @@ def _cargar(sintetico=False):
     return pd.DataFrame(out).dropna() if "SPY" in out and len(out) >= 4 else None
 
 
-def _boot(x, seed=97, n_boot=3000):
-    x = np.asarray(x, float); x = x[np.isfinite(x)]
-    k = len(x)
-    if k < 24:
-        return None
-    rng = np.random.default_rng(seed)
-    ms = np.array([x[rng.integers(0, k, k)].mean() for _ in range(n_boot)])
-    lo, hi = np.percentile(ms, [5, 95]); m = float(np.mean(x))
-    p = float(np.mean(ms <= 0)) if m > 0 else float(np.mean(ms >= 0))
-    return {"n": k, "m": round(m, 3), "ic": [round(float(lo), 3), round(float(hi), 3)],
-            "p": round(min(1.0, 2 * p), 4)}
-
-
-def _met(r):
-    r = np.asarray(r, float); r = r[np.isfinite(r)]
-    if len(r) < 24:
-        return None
-    eq = np.cumprod(1 + r)
-    return {"cagr": round(float((eq[-1] ** (12 / len(r)) - 1) * 100), 1),
-            "dd": round(float((eq / np.maximum.accumulate(eq) - 1).min() * 100), 1),
-            "sharpe": round(float(np.mean(r) / np.std(r, ddof=1) * np.sqrt(12)), 2)}
-
-
-def _fila(nombre, razon, color, est, bh, extra_txt=""):
-    df = pd.DataFrame({"e": est, "b": bh}).dropna()
-    if len(df) < 60:
-        return None
-    r = _boot((df["e"].values - df["b"].values) * 100)
-    if r is None:
-        return None
-    me, mb = _met(df["e"].values), _met(df["b"].values)
-    if not me or not mb:
-        return None
-    return {"nombre": nombre, "razon": razon, "color": color, "n_eventos": len(df),
-            "puntos": [{"etiqueta": "exceso mensual", "valor": r["m"], "ic_lo": r["ic"][0],
-                        "ic_hi": r["ic"][1], "n": r["n"], "p": r["p"]}],
-            "extra": (f"CAGR {me['cagr']}% vs {mb['cagr']}% · caída {me['dd']}% vs {mb['dd']}% · "
-                      f"<b>Sharpe {me['sharpe']} vs {mb['sharpe']}</b>. {extra_txt}"),
-            "_sh": me["sharpe"], "_shb": mb["sharpe"], "_cagr": me["cagr"], "_dd": me["dd"]}
+SPREAD_FIN = 0.005       # apalancarse cuesta el tipo corto + 50 pb
 
 
 def evaluar(sintetico=False):
@@ -110,27 +71,31 @@ def evaluar(sintetico=False):
     if px is None:
         return None
     dia = px.pct_change()
-    men = px.resample("ME").last()
+    men = es.mensual(px)
     ret = men.pct_change().dropna(how="all")
     if "SPY" not in ret.columns or len(ret) < 80:
         return None
     spy = ret["SPY"]
+    rf, _r = es.rf_mensual(ret.index, sintetico)
     bloques = []
 
     # --- V1: volatilidad objetivo sobre el S&P ---
     vol_real = dia["SPY"].rolling(21).std() * np.sqrt(252)
     vol_m = vol_real.resample("ME").last().shift(1)          # solo información pasada
-    exposicion = (VOL_OBJETIVO / vol_m).clip(0.3, 2.0)        # límites realistas
+    exposicion = (VOL_OBJETIVO / vol_m).clip(0.3, 2.0).reindex(spy.index)   # límites realistas
     camb = exposicion.diff().abs().fillna(0)
-    est_v1 = (spy * exposicion - camb * (COSTE / 100.0)).dropna()
+    # lo no invertido cobra el tipo corto y lo apalancado lo paga, con 50 pb de recargo
+    est_v1 = (spy * exposicion + (1.0 - exposicion) * rf
+              - (exposicion - 1.0).clip(lower=0) * (SPREAD_FIN / 12.0)
+              - camb * (COSTE / 100.0)).dropna()
     expo_media = float(exposicion.reindex(est_v1.index).mean())
-    b = _fila("V1 · Volatilidad objetivo (12% anual)",
+    b = es.comparar("V1 · Volatilidad objetivo (12% anual)",
               ("Escalar la exposición para mantener la volatilidad constante: reducir cuando el "
                "mercado se agita, aumentar cuando se calma. No predice dirección, solo volatilidad "
-               "—y este laboratorio ya demostró que la volatilidad SÍ es predecible (GARCH, "
-               "correlación 0,93)—. Es la aplicación directa del único edge sólido encontrado."),
-              "#5fb7c4", est_v1, spy.reindex(est_v1.index),
-              f"Exposición media {expo_media:.2f}× (1,0 = totalmente invertido).")
+               "—y este laboratorio ya demostró que la volatilidad SÍ es predecible (el GARCH bate al "
+               "modelo ingenuo en los cinco metales)—. El apalancamiento paga el tipo corto + 50 pb. "
+               f"Exposición media {expo_media:.2f}× (1,0 = totalmente invertido)."),
+              "#5fb7c4", est_v1, spy, "S&P 500", rf)
     if b:
         bloques.append(b)
 
@@ -154,13 +119,12 @@ def evaluar(sintetico=False):
         if len(filas) > 60:
             est_v2 = pd.Series([r for _f, r in filas], index=[f for f, _r in filas])
             eq_pond = ret[disp].mean(axis=1).reindex(est_v2.index)
-            b = _fila("V2 · Momentum entre clases de activo (top 3 de 9)",
+            b = es.comparar("V2 · Momentum entre clases de activo (top 3 de 9)",
                       ("Cada mes, mantener las 3 clases con mejor momentum a 12 meses. Mecanismo "
                        "distinto al momentum de acciones individuales (que ya falló aquí): entre "
                        "clases refleja flujos macro lentos —rotación de capital entre bolsa, bonos y "
                        "materias primas— que tardan meses en completarse."),
-                      "#6ec08a", est_v2, eq_pond,
-                      "Se compara contra repartir por igual entre las 9 clases.")
+                      "#6ec08a", est_v2, eq_pond, "las 9 clases a partes iguales", rf)
             if b:
                 bloques.append(b)
 
@@ -172,8 +136,6 @@ def evaluar(sintetico=False):
     # (Fama-French). Comparamos el momentum entre clases antes/después de 2010,
     # cuando los ETFs de factores se popularizaron y el arbitraje se hizo masivo.
     deg = ""
-    if len(bloques) > 1 and "_sh" in bloques[-1]:
-        est_v2 = pd.Series(dtype=float)
     try:
         if len(disp) >= 5 and len(filas) > 60:
             serie = pd.Series([r for _f, r in filas], index=[f for f, _r in filas])
@@ -182,7 +144,7 @@ def evaluar(sintetico=False):
             antes = ex[ex.index < "2013-01-01"]
             despues = ex[ex.index >= "2013-01-01"]
             if len(antes) >= 24 and len(despues) >= 24:
-                ra, rd = _boot(antes.values), _boot(despues.values, seed=101)
+                ra, rd = es.boot_media(antes.values), es.boot_media(despues.values)
                 if ra and rd:
                     deg = (
                         "<br><br><b>V3 · ¿Se degrada el factor al popularizarse?</b> Los ETFs de "
@@ -206,21 +168,8 @@ def evaluar(sintetico=False):
     except Exception:
         deg = ""
 
-    pvals = [b["puntos"][0]["p"] for b in bloques]
-    mask = figuras._bh(pvals, q=0.10)
-    for b, ok in zip(bloques, mask):
-        p = b["puntos"][0]
-        p["sig_cruda"] = bool(p["ic_lo"] > 0 or p["ic_hi"] < 0)
-        p["sig_fdr"] = bool(ok)
-    n_fdr = int(np.sum(mask))
-
-    detalle = "".join(
-        f"<div class='vf-row'><span class='dot' style='background:{b['color']}'></span>"
-        f"<b>{b['nombre']}</b></div><div class='ch-sub' style='margin:4px 0 12px 18px'>"
-        f"{b['razon']}<br><i>{b['extra']}</i></div>" for b in bloques)
-    for b in bloques:
-        b["tipo"] = b["nombre"]
-        b["nombre"] = f"{b['nombre']} · {b['n_eventos']} meses"
+    n, favor, contra = es.cerrar_lote(bloques)
+    detalle = es.detalle(bloques)
 
     return {
         "id": "vol_objetivo",
@@ -228,19 +177,15 @@ def evaluar(sintetico=False):
         "tipo": f"{len(bloques)} hipótesis nuevas · FDR conjunto · neto de costes",
         "modelo": "volobj",
         "figuras_panel": True,
-        "intro": ("Tres hipótesis que no se habían probado en este laboratorio, cada una con su razón "
-                  "económica escrita antes de medir. La primera aplica el único edge demostrado aquí "
-                  "(el GARCH predice volatilidad); la segunda usa un mecanismo distinto al que ya "
-                  "falló; la tercera mide por qué los métodos dejan de funcionar." + detalle),
+        "intro": ("Dos estrategias y un diagnóstico, cada uno con su razón económica escrita antes de medir. La "
+                  "primera aprovecha que la volatilidad sí se puede prever; la segunda sigue flujos macro "
+                  "lentos; el diagnóstico (al final) mira si un factor pierde fuerza al hacerse popular." + detalle),
         "figuras": bloques,
-        "n_celdas": len(pvals),
-        "n_fdr": n_fdr,
-        "nota_fdr": (f"Corrección conjunta sobre {len(pvals)} hipótesis (Benjamini-Hochberg, FDR 10%): "
-                     f"{n_fdr} sobreviven. <b>Contexto importante:</b> este laboratorio lleva del orden "
-                     f"de 70 pruebas acumuladas. A ese volumen, incluso corrigiendo dentro de cada "
-                     f"módulo, un resultado aislado que destaque debe mirarse con desconfianza: la "
-                     f"probabilidad de falsos positivos acumulados es alta."),
-        "nota": (deg + "<br>Ninguna de estas hipótesis predice la dirección del mercado. V1 escala "
+        "n_celdas": n,
+        "n_fdr": favor + contra,
+        "n_favor": favor,
+        "nota_fdr": es.texto_fdr(n, favor, contra),
+        "nota": (es.NOTA_METRICAS + deg + "<br>Ninguna de estas hipótesis predice la dirección del mercado. V1 escala "
                  "exposición según volatilidad (predecible), V2 sigue flujos macro lentos y V3 es un "
                  "diagnóstico. No es recomendación de inversión."),
     }

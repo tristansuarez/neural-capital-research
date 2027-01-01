@@ -1,88 +1,30 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-senal_figuras_intradia.py — Avisos de figuras en velas de 1 hora (INFORMATIVO).
-==============================================================================
-Escanea un universo acotado del S&P 500 en velas de 1 hora, detecta figuras
-formadas en la ULTIMA vela y publica en Telegram con el veredicto del backtest
-intradia (resultados.json -> figuras_intradia).
+senal_figuras_intradia.py — Resumen diario de figuras en velas de 1 hora (INFORMATIVO).
+======================================================================================
+Una vez por sesión, ya cerrado el mercado, resume las rupturas decisivas que hubo en velas
+de 1 hora.
 
-SEND-ONLY: no escribe ni commitea nada, para no disparar el laboratorio ni
-generar commits cada 30 minutos. Por eso (de momento) puede repetir un aviso si
-la misma figura sigue en la ultima vela en la corrida siguiente; el dedup entre
-corridas se añadira mas adelante.
-
-Limitaciones honestas: el historico horario gratuito es corto, GitHub Actions no
-es tiempo real (se retrasa) y Yahoo limita; esto es contexto, NO una señal.
+Antes intentaba avisar en directo cada 30 minutos, pero GitHub Actions retrasa esas
+ejecuciones varias horas: la mayoría caía fuera de sesión y no decía nada, y cuando
+coincidía miraba la vela en curso, que aún podía deshacerse. Un resumen de velas cerradas
+es lo que esta infraestructura puede cumplir.
 """
 from __future__ import annotations
 import argparse
-import datetime as dt
-import json
 
 import numpy as np
 import pandas as pd
 import yfinance as yf
 
-import figuras
+import avisos
 import escaner_senales_telegram as esc
+import figuras
 
-UNIVERSO = 120   # nº de valores escaneados (acotado para no saturar Yahoo)
+UNIVERSO = 120       # nº de valores escaneados (acotado para no saturar Yahoo)
 UMBRAL_FUERZA = 35   # solo rupturas decisivas
-
-
-def _mercado_abierto():
-    """True solo si la bolsa de EE.UU. está en sesión (L-V, 9:30-16:00 hora de
-    Nueva York). A prueba de horario de verano; no depende del reloj del cron,
-    que GitHub Actions puede retrasar."""
-    try:
-        from zoneinfo import ZoneInfo
-        ahora = dt.datetime.now(ZoneInfo("America/New_York"))
-        if ahora.weekday() >= 5:
-            return False
-        return dt.time(9, 30) <= ahora.time() <= dt.time(16, 0)
-    except Exception:
-        # respaldo sin tz: ventana amplia en UTC que cubre verano e invierno
-        u = dt.datetime.now(dt.timezone.utc)
-        return u.weekday() < 5 and dt.time(13, 30) <= u.time() <= dt.time(21, 0)
-
-
-def _bar_fresca(ts, horas=2):
-    """True si la última vela cerró hace <= 'horas'. Descarta festivos y mercado cerrado
-    sin necesidad de un calendario: si el mercado está cerrado, la última vela es vieja."""
-    try:
-        t = pd.Timestamp(ts)
-        t = t.tz_localize("UTC") if t.tzinfo is None else t.tz_convert("UTC")
-        return (pd.Timestamp.now(tz="UTC") - t) <= pd.Timedelta(hours=horas)
-    except Exception:
-        return True
-
-
-def _veredictos():
-    try:
-        with open("resultados.json", encoding="utf-8") as fh:
-            d = json.load(fh)
-        fig = next(e for e in d["experimentos"] if e.get("id") == "figuras_intradia")
-    except Exception:
-        return {}
-    out = {}
-    for f in fig.get("figuras", []):
-        p = next((p for p in f["puntos"] if p["etiqueta"] == "2 sem"), None) \
-            or (f["puntos"][-1] if f["puntos"] else None)
-        if p:
-            out[f["tipo"]] = (p["valor"], bool(p.get("sig_fdr", False)))
-    return out
-
-
-def _frase(tipo, vd):
-    if tipo not in vd:
-        return "histórico intradía: aún sin backtest"
-    val, sig = vd[tipo]
-    if sig and val < 0:
-        return f"histórico 2sem: {val:+.1f}% — tiende a FALLAR (el precio suele ir al contrario)"
-    if sig and val > 0:
-        return f"histórico 2sem: {val:+.1f}% — ventaja a favor (rara; con cautela)"
-    return f"histórico 2sem: {val:+.1f}% — sin ventaja fiable (abraza el cero)"
+MAXIMO = 20          # las más fuertes; el resto se cuenta
 
 
 def main():
@@ -90,77 +32,59 @@ def main():
     ap.add_argument("--telegram", action="store_true")
     ap.add_argument("--tickers", nargs="*")
     args = ap.parse_args()
+    avisos.REAL = args.telegram
 
-    if not args.tickers and not _mercado_abierto():
-        print("Mercado cerrado: el bot intradía no avisa fuera de sesión (L-V 9:30-16:00 ET).")
-        return
-
-    vd = _veredictos()
     tickers = args.tickers or esc.obtener_sp500()[:UNIVERSO]
-    hall = []
+    series = {}
     for j in range(0, len(tickers), 40):
-        chunk = tickers[j:j + 40]
+        trozo = tickers[j:j + 40]
         try:
-            df = yf.download(chunk, period="60d", interval="1h", group_by="ticker",
+            df = yf.download(trozo, period="60d", interval="1h", group_by="ticker",
                              auto_adjust=True, progress=False, threads=True)
         except Exception:
             continue
-        for tk in chunk:
+        for tk in trozo:
             try:
                 sub = df[tk].dropna()
-                if len(sub) < 120:
-                    continue
-                if not _bar_fresca(sub.index[-1]):
-                    continue   # festivo / fuera de mercado: la última vela no es de ahora
-                H = np.asarray(sub["High"].values, float)
-                L = np.asarray(sub["Low"].values, float)
-                C = np.asarray(sub["Close"].values, float)
-                hora = sub.index[-1].strftime("%Y-%m-%d %H:%M")
-                ev = figuras.detectar(H, L, C)
             except Exception:
                 continue
-            n = len(C)
-            for (i, tipo, _d) in ev:
-                if i >= n - 1:
-                    fz = figuras.fuerza_figura(H, L, C, i)
-                    if fz < UMBRAL_FUERZA:
-                        continue
-                    hall.append({"ticker": tk, "hora": hora, "figura": tipo,
-                                 "nombre": figuras.FIGURAS[tipo][0], "precio": float(C[-1]),
-                                 "fuerza": int(fz)})
-
-    print(f"Figuras intradía en la última vela: {len(hall)}")
-    if not hall:
+            if len(sub) >= 120:
+                idx = sub.index.tz_localize("UTC") if sub.index.tz is None else sub.index
+                series[tk] = sub.set_axis(idx.tz_convert("America/New_York"))
+    if not series:
+        raise SystemExit("Yahoo no ha servido velas de 1 hora.")
+    ahora = pd.Timestamp.now(tz="America/New_York")
+    ultima = max(s.index[-1] for s in series.values())
+    if ultima.date() == ahora.date() and ahora.hour < 16:
+        print("La sesión sigue abierta: el resumen se hace al cierre.")
+        return
+    dia = ultima.date()
+    clave = f"intradia:{dia}"
+    if avisos.ya_dicho(clave):
+        print(f"La sesión del {dia} ya está resumida.")
         return
 
-    hora = hall[0]["hora"]
-
-    def _emoji(tipo):
-        vs = vd.get(tipo)
-        if vs:
-            val, sig = vs
-            if sig and val < 0:
-                return "🔴"
-            if sig and val > 0:
-                return "🟢"
-        return "⚪"
-
-    top = sorted(hall, key=lambda h: (0 if _emoji(h["figura"]) != "⚪" else 1,
-                                      -h.get("fuerza", 0)))
-    cuerpo = [f"⏱️ FIGURAS INTRADÍA (1h) · {hora}",
-              f"Todas las decisivas de la última vela ({len(top)}). Informativo, no señal: "
-              f"las rupturas tienden a revertir.",
-              "🔴 históricamente falla · 🟢 ventaja (rara) · ⚪ sin ventaja\n"]
-    for h in top:
-        cuerpo.append(f"{_emoji(h['figura'])} {h['nombre']} · {h['ticker']} "
-                      f"{h['precio']:.2f} · 💪{h.get('fuerza', 0)}")
-    pie = ("🌐 tristansuarez.github.io/neural-capital-research\n"
-           "⚠️ Educativo. No es recomendación de inversión.")
-    for trozo in esc.trocear_con_pie("\n".join(cuerpo), pie):
-        if args.telegram:
-            esc.enviar_telegram(trozo)
-        else:
-            print(trozo)
+    hall = []
+    for tk, s in series.items():
+        H, L, C = (np.asarray(s[k].values, float) for k in ("High", "Low", "Close"))
+        for i, tipo in {(i, t) for i, t, _d in figuras.detectar(H, L, C) if s.index[i].date() == dia}:
+            fz = figuras.fuerza_figura(H, L, C, i)
+            if fz >= UMBRAL_FUERZA:
+                hall.append({"ticker": tk, "figura": tipo, "precio": float(C[i]), "fuerza": int(fz),
+                             "hora": s.index[i].tz_convert("Europe/Madrid").strftime("%H:%M")})
+    print(f"Sesión {dia}: {len(hall)} rupturas decisivas en velas de 1 hora")
+    if hall:
+        vd = avisos.veredictos("figuras_intradia")
+        hall.sort(key=lambda h: -h["fuerza"])
+        lineas = [f"⏱️ FIGURAS INTRADÍA (velas de 1 h) · sesión del {dia:%d/%m/%Y}",
+                  "Resumen tras el cierre. Informativo, no señal. " + avisos.leyenda("figuras_intradia", vd), ""]
+        lineas += [f"{avisos.EMOJI[vd.get(h['figura'], 'nada')]} {h['hora']} · {figuras.FIGURAS[h['figura']][0]} · "
+                   f"{h['ticker']} · {avisos.num(h['precio'], 2, False)} $ · fuerza {h['fuerza']}" for h in hall[:MAXIMO]]
+        if len(hall) > MAXIMO:
+            lineas.append(f"… y {len(hall) - MAXIMO} más, menos decisivas.")
+        lineas += ["", "Horas peninsulares, de inicio de la vela."]
+        avisos.publicar("\n".join(lineas), args.telegram)
+    avisos.apunta(clave)
 
 
 if __name__ == "__main__":

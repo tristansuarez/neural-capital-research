@@ -1,8 +1,14 @@
 """
 Orquestador del laboratorio.
 
-Corre cada experimento (un modelo sobre sus activos) con el motor de validacion
-y vuelca todo a resultados.json, que es lo que leera la web.
+Corre cada experimento y vuelca todo a resultados.json, que es lo que lee la web.
+Un experimento que falla no tumba a los demas, pero tampoco se calla: queda anotado en
+`salud`, sale en la web y pone la ejecucion en rojo (ver salud.py).
+
+Al final se aplica una correccion por pruebas multiples a TODO el laboratorio a la vez
+(`global`). Para figurar en «Que queda en pie» hay que superar las dos: la del lote y la
+global. Con una sola no basta: los aciertos claros de un lote (la volatilidad) abaratarian
+el liston de los demas.
 
 Uso:
     python run_lab.py              # datos reales (Yahoo/Stooq)
@@ -10,12 +16,16 @@ Uso:
 """
 
 from __future__ import annotations
-import sys
-import json
 import datetime as dt
+import json
+import math
+import sys
+import time
+import traceback
 
 import config
 import data
+import estadistica as es
 import koncorde_forward
 import garch_forward
 import horizonte
@@ -41,437 +51,194 @@ from validation import evaluate
 from models import BuyAndHold, GoldSilverPairs, PairsModel
 
 
-
 def _limpiar_json(o):
-    """NaN/Infinity son válidos para Python pero NO son JSON estándar: el navegador
-    rechaza el archivo entero y la web se queda en blanco. Se sustituyen por None."""
-    import math
+    """NaN/Infinity son validos para Python pero NO son JSON estandar: el navegador rechaza el
+    archivo entero y la web se queda en blanco. Se sustituyen por None."""
     if isinstance(o, float):
-        return None if (math.isnan(o) or math.isinf(o)) else o
+        return None if (math.isnan(o) or math.isinf(o)) else float(o)
     if isinstance(o, dict):
         return {k: _limpiar_json(v) for k, v in o.items()}
     if isinstance(o, (list, tuple)):
         return [_limpiar_json(v) for v in o]
+    if hasattr(o, "item"):                      # escalares de numpy
+        return _limpiar_json(o.item())
     return o
 
-def construir_experimentos():
-    """Define el menu del desplegable: que modelo va con que activos."""
-    return [
-        {
-            "id": "par_oro_plata",
-            "etiqueta": "Oro-Plata (par cointegrado)",
-            "activos": ["oro", "plata"],
-            "modelo": GoldSilverPairs(),
-            "tipo": "Reversion a la media / arbitraje estadistico",
-        },
-        {
-            "id": "par_platino_paladio",
-            "etiqueta": "Platino-Paladio (par cointegrado)",
-            "activos": ["platino", "paladio"],
-            "modelo": PairsModel("platino", "paladio"),
-            "tipo": "Reversion a la media / arbitraje estadistico",
-        },
-        {
-            "id": "oro_bh",
-            "etiqueta": "Oro (benchmark comprar y mantener)",
-            "activos": ["oro"],
-            "modelo": BuyAndHold("oro"),
-            "tipo": "Benchmark",
-        },
-        {
-            "id": "plata_bh",
-            "etiqueta": "Plata (benchmark comprar y mantener)",
-            "activos": ["plata"],
-            "modelo": BuyAndHold("plata"),
-            "tipo": "Benchmark",
-        },
+
+PARES = [
+    ("par_oro_plata", "Oro-Plata (par cointegrado)", ["oro", "plata"], GoldSilverPairs,
+     "Reversión a la media / arbitraje estadístico"),
+    ("par_platino_paladio", "Platino-Paladio (par cointegrado)", ["platino", "paladio"],
+     lambda: PairsModel("platino", "paladio"), "Reversión a la media / arbitraje estadístico"),
+    ("oro_bh", "Oro (comprar y mantener)", ["oro"], lambda: BuyAndHold("oro"), "Referencia"),
+    ("plata_bh", "Plata (comprar y mantener)", ["plata"], lambda: BuyAndHold("plata"), "Referencia"),
+]
+
+
+def _par(ident, etiqueta, activos, modelo, tipo, sintetico):
+    if sintetico:
+        syn = data.cargar_sinteticos()
+        panel = syn[activos] if set(activos) <= set(syn.columns) else \
+            syn[["oro", "plata"]].set_axis(activos, axis=1)
+    else:
+        panel = data.cargar_panel(activos)
+    e = evaluate(panel, modelo(), train_window=config.TRAIN_WINDOW, refit_every=config.REFIT_EVERY,
+                 cost_bps=config.COST_BPS, sintetico=sintetico)
+    e.update({"id": ident, "etiqueta": etiqueta, "tipo": tipo})
+    if len(activos) == 2:
+        a, b = activos
+        hz = horizonte.horizonte_par(panel, a, b, f"par {a}-{b}")
+        if hz:
+            e["horizonte"] = hz
+        porque = {"par_oro_plata": "Oro y plata comparten casi todos sus motores (tipos reales, dólar, demanda refugio)",
+                  "par_platino_paladio": "Platino y paladio se sustituyen entre sí en los catalizadores"}[ident]
+        e["intro"] = (f"{porque}, así que su ratio debería oscilar alrededor de una media. Cuando se estira, el modelo "
+                      "compra el barato y vende el caro, pero solo mientras un test de cointegración confirme que la "
+                      "relación existe.")
+        activo = float((e.get("dias_activos") or 0) * 100)
+        e["nota"] = (("En toda la muestra el test no ha confirmado la relación ni una sola vez: el modelo no ha llegado a "
+                      "operar, y por eso todo sale a cero. Es la respuesta correcta cuando no hay relación que explotar. "
+                      if activo == 0 else
+                      f"El test solo ha dado permiso para operar el {activo:.0f}% de los días. ")
+                     + "No es recomendación de inversión.")
+    else:
+        e["referencia"] = True
+        e["horizonte_na"] = ("Comprar y mantener no tiene señal ni entrada: se está siempre invertido, así que no "
+                             "hay un plazo que medir. Sirve de vara para las demás.")
+    if ident == "par_oro_plata":
+        e["operaciones"], e["op_cols"] = koncorde_forward.operaciones_plata()
+    return e
+
+
+def _koncorde(sintetico):
+    e = koncorde_forward.evaluar_koncorde(sintetico=sintetico)
+    hz = horizonte.horizonte_koncorde(sintetico=sintetico)
+    if hz:
+        e["horizonte"] = hz
+    return e
+
+
+def _garch(sintetico):
+    res = {m: garch_forward.evaluar_garch(sintetico=sintetico, activo=m) for m in garch_forward.METALES}
+    panel = garch_forward.panel_metales(res)
+    return list(res.values()) + ([panel] if panel else [])
+
+
+def tareas(graf):
+    """(ids que debe producir, función) de cada experimento, en el orden del menú."""
+    out = [([p[0]], lambda s, p=p: _par(*p, s)) for p in PARES]
+    return out + [
+        (["koncorde"], _koncorde),
+        ([f"garch_{m}" for m in garch_forward.METALES] + ["panel_metales"], _garch),
+        (["vol_implicita_sp500", "vol_implicita_oro"], lambda s: implied_vol.evaluar_todas(sintetico=s)),
+        (["ml_forward"], lambda s: ml_forward.evaluar_ml(sintetico=s)),
+        (["hipotesis_clasicas"], lambda s: hipotesis.backtest_hipotesis(sintetico=s)),
+        (["pares_sectores"], lambda s: pares_sectores.evaluar_pares_sectores(sintetico=s)),
+        (["hipotesis_nuevas"], lambda s: hipotesis2.backtest_hipotesis2(sintetico=s)),
+        (["momentum_tsm"], lambda s: momentum_tsm.evaluar_tsm(sintetico=s)),
+        (["macro_rotacion"], lambda s: macro_rotacion.evaluar_macro(sintetico=s)),
+        (["combinaciones"], lambda s: combinaciones.evaluar_combinaciones(sintetico=s)),
+        (["cartera"], lambda s: cartera.evaluar_cartera(sintetico=s)),
+        (["vol_objetivo"], lambda s: volobjetivo.evaluar(sintetico=s)),
+        (["vol_lote2"], lambda s: volobjetivo2.evaluar(sintetico=s)),
+        (["primas_riesgo"], lambda s: primas.evaluar(sintetico=s)),
+        (["mineras_macro"], lambda s: mineras.evaluar(sintetico=s)),
+        (["forward_mineras"], lambda s: forward_mineras.evaluar_forward(sintetico=s)),
+        (["forward_carteras"], lambda s: forward_carteras.evaluar_forward(sintetico=s)),
+        (["pauta_techo"], lambda s: pauta_techo.backtest_pauta(sintetico=s)),
+        (["sentimiento_vix"], lambda s: sentimiento.backtest_sentimiento(sintetico=s)),
+        (["figuras_tecnicas"], lambda s: figuras.backtest_figuras(sintetico=s, graf=graf["diario"])),
+        (["figuras_intradia"], lambda s: figuras.backtest_figuras(sintetico=s, intradia=True, graf=graf["intradia"])),
+        (["figuras_mensual"], lambda s: figuras.backtest_figuras(sintetico=s, mensual=True, graf=graf["mensual"])),
     ]
 
 
-def main(sintetico: bool = False):
-    experimentos = construir_experimentos()
-    salida = []
+def pruebas_de(e):
+    """Todas las pruebas de hipótesis de un experimento:
+    (dict donde marcar, nombre, medida, valor, p, alerta, supera la corrección de su lote)."""
+    if e.get("referencia") or e.get("modelo") == "forward" or e.get("id") == "koncorde":
+        return                                  # referencias y registros en vivo no son pruebas del lote
+    for f in e.get("figuras") or []:
+        for p in f["puntos"]:
+            if p.get("p") is not None:
+                yield p, f.get("nombre") or f["tipo"], p["etiqueta"], p["valor"], p["p"], f.get("alerta"), p.get("sig_fdr")
+        c = f.get("comp")
+        if c:
+            yield c, f["nombre"], "Sharpe", c["dsh"], c["dsh_p"], f.get("alerta"), c["dsh_fdr"]
+            yield c, f["nombre"], "caída máxima", c["ddd"], c["ddd_p"], f.get("alerta"), c["ddd_fdr"]
+    puntos = (e.get("horizonte") or {}).get("puntos", [])
+    for p in puntos:
+        if p.get("p") is not None:
+            yield p, e["etiqueta"], p["etiqueta"], p["valor"], p["p"], None, True
+    s, h = e.get("significancia") or {}, e.get("headline") or {}
+    if s.get("p_valor") is not None and h and not (puntos and e["id"].startswith("garch_")):
+        # en los GARCH el titular es el mismo dato que su horizonte de 1 día: no se cuenta dos veces
+        yield s, e.get("nombre_prueba") or e["etiqueta"], s.get("etiqueta", ""), h["valor"], s["p_valor"], \
+            e.get("alerta"), True
 
-    for exp in experimentos:
-        print(f"-> {exp['etiqueta']} ...", flush=True)
-        if sintetico:
-            syn = data.cargar_sinteticos()
-            cols = exp["activos"]
-            if set(cols) <= set(syn.columns):
-                panel = syn[cols]
-            else:
-                # par sintético genérico: reutiliza el par cointegrado y renombra
-                panel = syn[["oro", "plata"]].rename(
-                    columns={"oro": cols[0], "plata": cols[1] if len(cols) > 1 else cols[0]})
-        else:
-            panel = data.cargar_panel(exp["activos"])
 
-        informe = evaluate(
-            panel, exp["modelo"],
-            train_window=config.TRAIN_WINDOW,
-            refit_every=config.REFIT_EVERY,
-            cost_bps=config.COST_BPS,
-        )
-        informe["id"] = exp["id"]
-        informe["etiqueta"] = exp["etiqueta"]
-        informe["tipo"] = exp["tipo"]
-        if exp["id"] == "par_oro_plata":
-            ops, cols = koncorde_forward.operaciones_plata()
-            informe["operaciones"] = ops
-            informe["op_cols"] = cols
-            hz = horizonte.horizonte_par(panel, "oro", "plata", "par oro-plata")
-            if hz:
-                informe["horizonte"] = hz
-        if exp["id"] == "par_platino_paladio":
-            hz = horizonte.horizonte_par(panel, "platino", "paladio", "par platino-paladio")
-            if hz:
-                informe["horizonte"] = hz
-        if exp["id"] in ("oro_bh", "plata_bh"):
-            informe["horizonte_na"] = (
-                "En un comprar-y-mantener no hay señal ni entrada condicional: se está siempre "
-                "invertido. El «horizonte» aquí sería solo cuánto tiempo aguantas, y más tiempo = "
-                "más retorno acumulado (beta del mercado), sin nada condicional que medir.")
-        salida.append(informe)
-        h = informe["headline"]; s = informe["significancia"]
-        print(f"   {h['etiqueta'][:22]} = {h['valor']}  p={s['p_valor']}  ic90={s['ic90']}", flush=True)
-
-    # KONCORDE entra como un experimento mas (su forward-test en vivo).
-    print("-> KONCORDE (S&P 500) ...", flush=True)
-    kon = koncorde_forward.evaluar_koncorde(sintetico=sintetico)
-    hzk = horizonte.horizonte_koncorde(sintetico=sintetico)
-    if hzk:
-        kon["horizonte"] = hzk
-    salida.append(kon)
-    if kon.get("sin_datos"):
-        print("   (aun sin operaciones cerradas suficientes)", flush=True)
-    else:
-        print(f"   exceso medio = {kon['headline']['valor']}%  p={kon['significancia']['p_valor']}", flush=True)
-
-    # GARCH de volatilidad por metal: no opera; mide si prevé la volatilidad mejor que lo ingenuo.
-    resultados_garch = {}
-    for metal in garch_forward.METALES:
-        print(f"-> GARCH (volatilidad de {metal}) ...", flush=True)
-        try:
-            gar = garch_forward.evaluar_garch(sintetico=sintetico, activo=metal)
-        except Exception as e:
-            print(f"   fallo: {e}", flush=True)
+def fdr_global(experimentos, q=0.10):
+    """Benjamini-Hochberg sobre todas las pruebas del laboratorio. Marca `<medida>_global`."""
+    todo = [(e, *x) for e in experimentos for x in pruebas_de(e)]
+    mask = es.bh([x[5] for x in todo], q)
+    lista = []
+    for (e, d, nombre, medida, valor, p, alerta, lote), ok in zip(todo, mask):
+        if not (ok and lote):
             continue
-        resultados_garch[metal] = gar
-        salida.append(gar)
-        if gar.get("sin_datos"):
-            print("   (sin datos suficientes)", flush=True)
-        else:
-            print(f"   mejora vs ingenuo = {gar['headline']['valor']}%  "
-                  f"p={gar['significancia']['p_valor']}", flush=True)
+        d.setdefault("global", []).append(medida)
+        lista.append({"id": e["id"], "experimento": e["etiqueta"], "nombre": nombre, "medida": medida,
+                      "valor": valor, "p": p, "favor": bool(valor > 0), "alerta": alerta})
+    lista.sort(key=lambda x: (not x["favor"], x["p"]))
+    por_exp = {}
+    for x in todo:
+        por_exp[x[0]["id"]] = por_exp.get(x[0]["id"], 0) + 1
+    return {"pruebas": len(todo), "por_experimento": por_exp, "q": q,
+            "favor": sum(x["favor"] for x in lista), "contra": sum(not x["favor"] for x in lista),
+            "supervivientes": lista}
 
-    # Panel conjunto de volatilidad de metales (comparativa).
-    print("-> Panel de volatilidad de metales ...", flush=True)
-    panel = garch_forward.panel_metales(resultados_garch)
-    if panel:
-        salida.append(panel)
-        print(f"   {len(panel['metales'])} metales en el panel", flush=True)
-    else:
-        print("   (no hay suficientes metales con datos)", flush=True)
 
-    # Volatilidad implícita: ¿el GARCH bate al mercado (VIX/GVZ), no solo al ingenuo?
-    print("-> Volatilidad implícita (GARCH vs VIX/GVZ) ...", flush=True)
-    try:
-        _vis = implied_vol.evaluar_todas(sintetico=sintetico)
-    except Exception as e:
-        _vis = []; print(f"   (error vol implícita: {e})", flush=True)
-    for vi in _vis:
-        salida.append(vi)
-        print(f"   {vi['id']}: mejora {vi['headline']['valor']} pts (p={vi['significancia']['p_valor']})", flush=True)
-
-    # Machine learning con walk-forward estricto (protocolo fijado de antemano).
-    print("-> Machine learning (walk-forward) ...", flush=True)
-    try:
-        mlr = ml_forward.evaluar_ml(sintetico=sintetico)
-    except Exception as e:
-        mlr = None
-        print(f"   (error: {e})", flush=True)
-    if mlr:
-        salida.append(mlr)
-        print(f"   exceso {mlr['headline']['valor']}%/periodo (p={mlr['significancia']['p_valor']})", flush=True)
-    else:
-        print("   (sin datos suficientes)", flush=True)
-
-    # Hipótesis clásicas (anomalías con fundamento) con FDR conjunto.
-    print("-> Hipótesis clásicas (deriva, reversión, estacionalidad) ...", flush=True)
-    try:
-        hip = hipotesis.backtest_hipotesis(sintetico=sintetico)
-    except Exception as e:
-        hip = None; print(f"   (error: {e})", flush=True)
-    if hip:
-        salida.append(hip)
-        print(f"   {hip['n_celdas']} celdas, {hip['n_fdr']} sobreviven al FDR conjunto", flush=True)
-    else:
-        print("   (sin datos suficientes)", flush=True)
-
-    # Pares sectoriales cointegrados (ETFs líquidos): reversión con FDR y costes.
-    print("-> Pares sectoriales (cointegración entre sectores) ...", flush=True)
-    try:
-        ps = pares_sectores.evaluar_pares_sectores(sintetico=sintetico)
-    except Exception as e:
-        ps = None; print(f"   (error: {e})", flush=True)
-    if ps:
-        salida.append(ps)
+def main(sintetico: bool = False):
+    graf = {"diario": {}, "intradia": {}, "mensual": {}}
+    salida, errores, esperados = [], [], []
+    for ids, fn in tareas(graf):
+        esperados += ids
+        t0 = time.time()
         try:
-            print(f"   {ps.get('tipo','')} | {ps.get('n_fdr','sin')} celdas superan el FDR", flush=True)
-        except Exception:
-            pass
-    else:
-        print("   (sin datos suficientes)", flush=True)
+            r = fn(sintetico)
+        except Exception as err:
+            traceback.print_exc()
+            errores.append(f"{ids[0]}: {type(err).__name__}: {str(err)[:160]}")
+            r = None
+        r = [x for x in (r if isinstance(r, list) else [r]) if x]
+        salida += r
+        for x in r:
+            h, s = x.get("headline") or {}, x.get("significancia") or {}
+            print(f"{x['id']:22s} " + (f"{h.get('valor')}{h.get('sufijo', '')}  p={s.get('p_valor')}" if h else
+                                       f"{x.get('n_celdas', '-')} pruebas · {x.get('n_favor', '-')} a favor"), flush=True)
+        if not r:
+            print(f"{ids[0]:22s} SIN RESULTADO", flush=True)
+        print(f"{'':22s} {time.time() - t0:.0f} s", flush=True)
 
-    # Hipótesis nuevas (momentum de índice, baja volatilidad, reversión mensual, tamaño).
-    print("-> Hipótesis nuevas (momentum, baja vol, reversión, tamaño) ...", flush=True)
-    try:
-        hip2 = hipotesis2.backtest_hipotesis2(sintetico=sintetico)
-    except Exception as e:
-        hip2 = None; print(f"   (error: {e})", flush=True)
-    if hip2:
-        salida.append(hip2)
-        try:
-            print(f"   {hip2.get('n_celdas')} hipótesis, {hip2.get('n_fdr')} sobreviven al FDR", flush=True)
-        except Exception:
-            pass
-    else:
-        print("   (sin datos suficientes)", flush=True)
-
-    # Momentum de serie temporal: la única hipótesis que cumplió lo que prometía.
-    print("-> Momentum de serie temporal (protección) ...", flush=True)
-    try:
-        tsm = momentum_tsm.evaluar_tsm(sintetico=sintetico)
-    except Exception as e:
-        tsm = None; print(f"   (error: {e})", flush=True)
-    if tsm:
-        salida.append(tsm)
-        try:
-            print(f"   ahorro medio en caída: {tsm['headline']['valor']} pts", flush=True)
-        except Exception:
-            pass
-    else:
-        print("   (sin datos suficientes)", flush=True)
-
-    # Rotación y filtros macro: estacionalidad, curva, crédito, dólar, defensivos.
-    print("-> Rotación y filtros macro ...", flush=True)
-    try:
-        mac = macro_rotacion.evaluar_macro(sintetico=sintetico)
-    except Exception as e:
-        mac = None; print(f"   (error: {e})", flush=True)
-    if mac:
-        salida.append(mac)
-        try:
-            print(f"   {mac.get('n_celdas')} estrategias, {mac.get('n_fdr')} superan el FDR", flush=True)
-        except Exception:
-            pass
-    else:
-        print("   (sin datos suficientes)", flush=True)
-
-    # Combinaciones y estacionalidad larga: exprimir lo que ha aportado.
-    print("-> Combinaciones y estacionalidad larga ...", flush=True)
-    try:
-        cmb = combinaciones.evaluar_combinaciones(sintetico=sintetico)
-    except Exception as e:
-        cmb = None; print(f"   (error: {e})", flush=True)
-    if cmb:
-        salida.append(cmb)
-        try:
-            print(f"   {cmb.get('n_celdas')} variantes, {cmb.get('n_fdr')} superan el FDR", flush=True)
-        except Exception:
-            pass
-    else:
-        print("   (sin datos suficientes)", flush=True)
-
-    # Construcción de cartera: rebalanceo, paridad de riesgo, geografía, bonos.
-    print("-> Construcción de cartera ...", flush=True)
-    try:
-        car = cartera.evaluar_cartera(sintetico=sintetico)
-    except Exception as e:
-        car = None; print(f"   (error: {e})", flush=True)
-    if car:
-        salida.append(car)
-        try:
-            print(f"   {car.get('n_celdas')} hipótesis, {car.get('n_fdr')} superan el FDR", flush=True)
-        except Exception:
-            pass
-    else:
-        print("   (sin datos suficientes)", flush=True)
-
-    # Volatilidad objetivo, momentum entre clases y degradación de factores.
-    print("-> Volatilidad objetivo y momentum entre clases ...", flush=True)
-    try:
-        vo = volobjetivo.evaluar(sintetico=sintetico)
-    except Exception as e:
-        vo = None; print(f"   (error: {e})", flush=True)
-    if vo:
-        salida.append(vo)
-        try:
-            print(f"   {vo.get('n_celdas')} hipótesis, {vo.get('n_fdr')} superan el FDR", flush=True)
-        except Exception:
-            pass
-    else:
-        print("   (sin datos suficientes)", flush=True)
-
-    # Lote V2: explotación de la volatilidad objetivo (14 celdas pre-registradas).
-    print("-> Lote V2: explotar la volatilidad objetivo ...", flush=True)
-    try:
-        vo2 = volobjetivo2.evaluar(sintetico=sintetico)
-    except Exception as e:
-        vo2 = None; print(f"   (error: {e})", flush=True)
-    if vo2:
-        salida.append(vo2)
-        try:
-            print(f"   {vo2.get('n_celdas')} celdas, {vo2.get('n_fdr')} superan el FDR", flush=True)
-        except Exception:
-            pass
-    else:
-        print("   (sin datos suficientes)", flush=True)
-
-    # Lote V3: primas de riesgo (9 celdas pre-registradas).
-    print("-> Lote V3: primas de riesgo ...", flush=True)
-    try:
-        pr = primas.evaluar(sintetico=sintetico)
-    except Exception as e:
-        pr = None; print(f"   (error: {e})", flush=True)
-    if pr:
-        salida.append(pr)
-        try:
-            print(f"   {pr.get('n_celdas')} celdas, {pr.get('n_fdr')} superan el FDR", flush=True)
-        except Exception:
-            pass
-    else:
-        print("   (sin datos suficientes)", flush=True)
-
-    # Lote M: tesis macro de las mineras de oro (6 celdas pre-registradas).
-    print("-> Lote M: mineras de oro (macro) ...", flush=True)
-    try:
-        mi = mineras.evaluar(sintetico=sintetico)
-    except Exception as e:
-        mi = None; print(f"   (error: {e})", flush=True)
-    if mi:
-        salida.append(mi)
-        try:
-            print(f"   {mi.get('n_celdas')} celdas, {mi.get('n_fdr')} superan el FDR", flush=True)
-        except Exception:
-            pass
-    else:
-        print("   (sin datos suficientes)", flush=True)
-
-    # Forward-test de selección de mineras (registro mensual en vivo).
-    print("-> Forward-test de selección de mineras ...", flush=True)
-    try:
-        fm = forward_mineras.evaluar_forward(sintetico=sintetico)
-    except Exception as e:
-        fm = None; print(f"   (error: {e})", flush=True)
-    if fm:
-        salida.append(fm)
-        print("   selección del mes registrada", flush=True)
-    else:
-        print("   (sin datos suficientes)", flush=True)
-
-    # Método de techo con pauta plana (estrategia pública concreta).
-    print("-> Método de techo con pauta plana ...", flush=True)
-    try:
-        pt = pauta_techo.backtest_pauta(sintetico=sintetico)
-    except Exception as e:
-        pt = None; print(f"   (error: {e})", flush=True)
-    if pt:
-        salida.append(pt)
-        try:
-            print(f"   {pt.get('tipo','')}", flush=True)
-        except Exception:
-            pass
-    else:
-        print("   (sin datos suficientes)", flush=True)
-
-    # Forward-test EN VIVO de las estrategias supervivientes (registro mensual).
-    print("-> Forward-test de carteras (en vivo) ...", flush=True)
-    try:
-        fw = forward_carteras.evaluar_forward(sintetico=sintetico)
-    except Exception as e:
-        fw = None; print(f"   (error: {e})", flush=True)
-    if fw:
-        salida.append(fw)
-        print("   posiciones del mes registradas", flush=True)
-    else:
-        print("   (sin datos suficientes)", flush=True)
-
-    # Sentimiento extremo (VIX contrario): hipótesis con fundamento, event study + FDR.
-    print("-> Sentimiento extremo (VIX contrario) ...", flush=True)
-    try:
-        sent = sentimiento.backtest_sentimiento(sintetico=sintetico)
-    except Exception as e:
-        sent = None; print(f"   (error sentimiento: {e})", flush=True)
-    if sent:
-        salida.append(sent)
-        print(f"   {sent['n_celdas']} celdas, {sent['n_fdr']} sobreviven al FDR", flush=True)
-    else:
-        print("   (sin datos de VIX suficientes)", flush=True)
-
-    # Figuras técnicas: detección de chartismo + backtest honesto (event study).
-    # graf_d / graf_i / graf_m recogen, de paso, las velas + geometría para el visor.
-    graf_d, graf_i, graf_m = {}, {}, {}
-    print("-> Figuras técnicas (S&P 500) ...", flush=True)
-    try:
-        fig = figuras.backtest_figuras(sintetico=sintetico, graf=graf_d)
-    except Exception as e:
-        fig = None; print(f"   (error figuras: {e})", flush=True)
-    if fig:
-        salida.append(fig)
-        print(f"   {fig['n_celdas']} celdas evaluadas, {fig['n_fdr']} sobreviven al FDR", flush=True)
-    else:
-        print("   (sin datos suficientes)", flush=True)
-
-    # Figuras intradía (velas de 1h, ~2 años): mismo motor, otra temporalidad.
-    print("-> Figuras técnicas intradía (1h) ...", flush=True)
-    try:
-        figi = figuras.backtest_figuras(sintetico=sintetico, intradia=True, graf=graf_i)
-    except Exception as e:
-        figi = None; print(f"   (error figuras: {e})", flush=True)
-    if figi:
-        salida.append(figi)
-        print(f"   {figi['n_celdas']} celdas evaluadas, {figi['n_fdr']} sobreviven al FDR", flush=True)
-    else:
-        print("   (sin datos intradía suficientes)", flush=True)
-
-    # Figuras mensuales (velas de 1 mes, ~15 años): pocas y lentas, pero medidas.
-    print("-> Figuras técnicas mensual ...", flush=True)
-    try:
-        figm = figuras.backtest_figuras(sintetico=sintetico, mensual=True, graf=graf_m)
-    except Exception as e:
-        figm = None; print(f"   (error figuras: {e})", flush=True)
-    if figm:
-        salida.append(figm)
-        print(f"   {figm['n_celdas']} celdas evaluadas, {figm['n_fdr']} sobreviven al FDR", flush=True)
-    else:
-        print("   (sin datos mensuales suficientes)", flush=True)
-
-    # Visor de gráficos: velas + figuras dibujables, por ticker y temporalidad.
-    graf_doc = {
-        "generado": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
-        "diario": graf_d,
-        "intradia": graf_i,
-        "mensual": graf_m,
-    }
+    ahora = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
     with open("graficos.json", "w", encoding="utf-8") as f:
-        json.dump(_limpiar_json(graf_doc), f, ensure_ascii=False, allow_nan=False)
-    print(f"   graficos.json: {len(graf_d)} diario / {len(graf_i)} intradía / {len(graf_m)} mensual", flush=True)
-
+        json.dump(_limpiar_json({"generado": ahora, **graf}), f, ensure_ascii=False, allow_nan=False)
+    tengo = {x["id"] for x in salida}
+    faltan = [] if sintetico else [i for i in esperados if i not in tengo]
     doc = {
-        "generado": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
+        "generado": ahora,
         "sintetico": bool(sintetico),
-        "aviso": ((("DATOS SINTETICOS DE VERIFICACION (no son oro/plata reales). "
-                    if sintetico else "")
-                   + "Laboratorio de experimentacion de modelos. NO es "
-                   "recomendacion de inversion. Todas las metricas son fuera de "
-                   "muestra (walk-forward) y netas de costes. Un Sharpe con "
-                   "p-valor alto NO es distinguible del azar.")),
+        "aviso": (("DATOS SINTÉTICOS DE VERIFICACIÓN (no son reales). " if sintetico else "")
+                  + "Laboratorio de experimentación de modelos. NO es recomendación de inversión. Un p-valor alto "
+                  "significa que el resultado no se distingue del azar."),
+        "global": fdr_global(salida),
+        "salud": {"faltan": faltan, "errores": errores, "avisos": list(data.AVISOS)},
         "experimentos": salida,
     }
     with open("resultados.json", "w", encoding="utf-8") as f:
-        json.dump(_limpiar_json(doc), f, ensure_ascii=False, indent=2, allow_nan=False)
-    print(f"\nresultados.json escrito con {len(salida)} experimentos.")
+        json.dump(_limpiar_json(doc), f, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+    g = doc["global"]
+    print(f"\nresultados.json: {len(salida)} experimentos · {g['pruebas']} pruebas · FDR global: {g['favor']} a favor, "
+          f"{g['contra']} en contra · faltan {faltan or 'ninguno'} · errores {errores or 'ninguno'}")
 
 
 if __name__ == "__main__":

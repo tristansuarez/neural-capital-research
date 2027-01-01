@@ -7,6 +7,9 @@ para no depender de la red en cada ejecucion.
 
 Nota: en GitHub Actions hay salida a internet libre, asi que aqui funcionara.
 En entornos con red restringida usa cargar_sinteticos() para probar el motor.
+
+La cache solo se sustituye por una serie que no sea peor: si Yahoo devuelve un historico
+truncado se usa la cache y queda anotado en AVISOS, que run_lab publica en la web.
 """
 
 from __future__ import annotations
@@ -17,6 +20,8 @@ import numpy as np
 import pandas as pd
 
 import config
+
+AVISOS: list[str] = []
 
 
 def _desde_yahoo(ticker: str, anos: int) -> pd.Series | None:
@@ -60,21 +65,47 @@ def cargar_activo(nombre: str, anos: int | None = None) -> pd.Series:
     """Carga un activo (cache -> Yahoo -> Stooq)."""
     anos = anos or config.ANOS_HISTORICO
     os.makedirs(config.CACHE_DIR, exist_ok=True)
-    cache = os.path.join(config.CACHE_DIR, f"{nombre}.csv")
+    sufijo = "" if anos == config.ANOS_HISTORICO else f"_{anos}a"
+    cache = os.path.join(config.CACHE_DIR, f"{nombre}{sufijo}.csv")
 
     cfg = config.ACTIVOS[nombre]
+    guardada = None
+    if os.path.exists(cache):
+        try:
+            guardada = pd.read_csv(cache, index_col=0, parse_dates=True).iloc[:, 0].dropna()
+        except Exception:
+            guardada = None
+
     s = _desde_yahoo(cfg["yahoo"], anos)
-    if s is None:
-        s = _desde_stooq(cfg["stooq"])
-    if s is None and os.path.exists(cache):
-        s = pd.read_csv(cache, index_col=0, parse_dates=True).iloc[:, 0]
+    if s is None or _truncada(s, guardada):
+        alt = _desde_stooq(cfg["stooq"])
+        if alt is not None and not _truncada(alt, guardada):
+            s = alt
+            _avisa(f"{nombre}: Yahoo no respondió bien; datos de Stooq.")
+        elif guardada is not None:
+            s = guardada
+            _avisa(f"{nombre}: sin datos nuevos fiables; se usa la copia del {guardada.index[-1]:%d/%m/%Y}.")
     if s is None:
         raise RuntimeError(f"No se pudo obtener datos de '{nombre}'")
 
     s = s.sort_index()
+    s = s[s > 0]
     s.name = nombre
-    s.to_frame().to_csv(cache)
+    if s is not guardada:
+        s.to_frame().to_csv(cache)
     return s
+
+
+def _avisa(txt):
+    if txt not in AVISOS:
+        AVISOS.append(txt)
+
+
+def _truncada(s, guardada):
+    """¿La descarga trae claramente menos historia que la copia que ya teníamos?"""
+    if s is None or len(s) == 0:
+        return True
+    return guardada is not None and len(s) < 0.9 * len(guardada)
 
 
 def cargar_panel(activos: list[str], anos: int | None = None) -> pd.DataFrame:
@@ -103,3 +134,42 @@ def cargar_sinteticos(n: int = 3000, seed: int = 1) -> pd.DataFrame:
     df = pd.DataFrame({"oro": np.exp(log_oro), "plata": np.exp(log_plata)},
                       index=fechas)
     return df
+
+
+def descargar_ohlcv(tickers, desde, lote=40, **kw):
+    """{ticker: DataFrame OHLCV ajustado} en descargas por lotes: una petición por cada 40 valores en
+    vez de una por valor. Los que fallan en el lote se reintentan una vez de uno en uno."""
+    import time
+    import yfinance as yf
+    tickers, out = list(dict.fromkeys(tickers)), {}
+
+    def guarda(tk, d):
+        if d is None or getattr(d, "empty", True):
+            return
+        if isinstance(d.columns, pd.MultiIndex):
+            d = d.copy()
+            d.columns = d.columns.get_level_values(0)
+        d = d.dropna(subset=["Open", "High", "Low", "Close"])
+        if len(d):
+            out[tk] = d
+
+    for j in range(0, len(tickers), lote):
+        trozo = tickers[j:j + lote]
+        try:
+            df = yf.download(trozo, start=desde, auto_adjust=True, progress=False,
+                             group_by="ticker", threads=True, **kw)
+        except Exception:
+            df = None
+        for tk in trozo:
+            try:
+                guarda(tk, df[tk])
+            except Exception:
+                pass
+        time.sleep(1)
+    faltan = [t for t in tickers if t not in out]
+    for tk in faltan[:60]:                 # si falta medio universo, el problema es Yahoo: no insistir
+        try:
+            guarda(tk, yf.download(tk, start=desde, auto_adjust=True, progress=False, **kw))
+        except Exception:
+            pass
+    return out

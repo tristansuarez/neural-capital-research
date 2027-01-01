@@ -1,58 +1,62 @@
-# Laboratorio de modelos
+# Neural Capital Research
 
-Banco de pruebas honesto para experimentar con modelos de mercado. **No es
-recomendación de inversión.** El objetivo no es "predecir el precio" —la
-dirección diaria es esencialmente un paseo aleatorio— sino comprobar con rigor
-si una hipótesis concreta tiene algo de señal o es ruido.
+Laboratorio público de modelos cuantitativos. Comprueba con estadística si una idea de
+inversión tiene una ventaja real o es ruido, y publica también las que no funcionan.
 
-## La idea central
+- **Web:** https://tristansuarez.github.io/neural-capital-research
+- **Canal:** https://t.me/neural_capital_research
 
-El rigor no está en los predictores, está en la maquinaria que los valida.
-Cada modelo se evalúa **siempre fuera de muestra** (walk-forward), **neto de
-costes**, y se le exige superar un **benchmark** y ser **estadísticamente
-distinguible del azar**.
+Contenido educativo. **No es recomendación de inversión** y todas las operaciones son ficticias.
 
-## Estructura
+## Cómo está organizado
 
-- `index.html` — la web (un solo archivo): portada animada + panel con
-  desplegable, veredicto de significancia y curvas. Lee `resultados.json`.
-- `config.py` — activos, tickers y parámetros del walk-forward.
-- `data.py` — descarga de precios (Yahoo → Stooq → caché) + generador sintético.
-- `models/` — cada modelo cuantitativo expone la misma interfaz (`fit`/`weights`).
-  - `naive.py` — comprar y mantener (benchmark).
-  - `cointegration.py` — par oro-plata: cointegración + reversión a la media.
-- `validation.py` — walk-forward, métricas y significancia por bootstrap.
-- `koncorde_forward.py` — adapta el forward-test del KONCORDE al mismo esquema.
-- `escaner_senales_telegram.py` — el bot: escanea el S&P 500, registra señales en
-  `senales_log.csv` y las publica en Telegram.
-- `run_lab.py` — corre todos los experimentos (oro/plata + KONCORDE) y escribe
-  `resultados.json`.
+| Qué | Archivos |
+|---|---|
+| Orquestador | `run_lab.py` ejecuta todos los experimentos y escribe `resultados.json` y `graficos.json` |
+| Estadística común | `estadistica.py`: bootstrap de bloque, prueba de rotación, Sharpe sobre el tipo sin riesgo, FDR |
+| Datos | `data.py` (Yahoo, con Stooq y caché de respaldo), `config.py` |
+| Estrategias | `volobjetivo*.py`, `momentum_tsm.py`, `hipotesis2.py`, `macro_rotacion.py`, `combinaciones.py`, `cartera.py`, `primas.py`, `mineras.py`, `ml_forward.py` |
+| Señales | `hipotesis.py`, `sentimiento.py`, `figuras.py`, `pauta_techo.py`, `pares_sectores.py`, `horizonte.py`, `models/` + `validation.py` |
+| Volatilidad | `garch_forward.py`, `implied_vol.py` |
+| Registros en vivo | `forward_carteras.py`, `forward_mineras.py`, `koncorde_forward.py`, valorados con `registro.py` |
+| Bots de Telegram | `escaner_senales_telegram.py` y `senal_*.py`, con `avisos.py` en común |
+| Web | `index.html`, `resumen.html`, `lab.html`, `rentabilidades.html`, `visor.html`, `analista.html`, `metodologia.html` |
 
-## Workflows (GitHub Actions)
+## Automatización (GitHub Actions)
 
-- `lab.yml` (06:00 UTC) — corre `run_lab.py` y publica `resultados.json` para la web.
-- `koncorde.yml` (00:00 UTC) — corre el escáner, publica en Telegram y guarda
-  `senales_log.csv`. Usa los secretos `TELEGRAM_TOKEN` y `TELEGRAM_CHANNEL`.
+| Flujo | Cuándo | Qué hace |
+|---|---|---|
+| Laboratorio de modelos | de lunes a sábado, y al cambiar código | recalcula todo, registra las carteras del mes y publica |
+| Bot de señales | de lunes a viernes, tras el cierre | compras y salidas de KONCORDE, figuras, sentimiento, par oro-plata |
+| Bot de mineras | al terminar el laboratorio | altas y bajas de la selección, cambios de régimen |
+| Pruebas | en cada cambio | pruebas automáticas y laboratorio completo con datos sintéticos |
 
-## Cambiar el nombre
+GitHub puede retrasar varias horas las tareas programadas. Si algo falla, la ejecución sale en
+rojo y GitHub avisa por correo (`salud.py`). El bot de señales admite un **ensayo** manual que
+calcula e imprime sin enviar ni guardar nada.
 
-El nombre de la web está en una sola línea, en `index.html`:
-`const NOMBRE = "CRISOL";`. Cámbialo por el que quieras.
+Secretos necesarios: `TELEGRAM_TOKEN` y `TELEGRAM_CHANNEL`.
 
-## Cómo se lee un resultado
+## Registros en vivo
 
-- **Sharpe**: rentabilidad ajustada al riesgo. Es la métrica central.
-- **p-valor** (significancia): probabilidad de que ese Sharpe salga así por puro
-  azar. Si es alto, **el modelo no vale aunque su Sharpe parezca bueno**.
-- **Benchmark**: un modelo direccional debe batir al "comprar y mantener". Uno
-  neutral al mercado (como el par) debe tener Sharpe distinguible de cero.
+`forward_carteras.csv`, `forward_mineras.csv`, `senales_log.csv` y `ventas_log.csv` se escriben
+antes de conocer el resultado. **Lo registrado no se retoca**: si se corrige un error, se
+corrige la valoración o lo que se registre a partir de entonces, y se dice.
 
-## Ejecutar
+## Ejecutar en local
 
 ```bash
 pip install -r requirements.txt
-python run_lab.py              # datos reales
-python run_lab.py --sintetico  # prueba del motor sin red
+python run_lab.py --sintetico    # todo el laboratorio sin red, con datos inventados
+python run_lab.py                # datos reales
+python -m http.server            # y abrir http://localhost:8000
+
+pip install pytest && python -m pytest pruebas
 ```
 
-La GitHub Action lo corre solo cada día laborable y publica `resultados.json`.
+## Añadir una hipótesis
+
+1. Escribir la razón económica y la predicción **antes** de mirar los datos.
+2. Medirla con `estadistica.py`: `comparar` para una estrategia, `EstudioEventos` para una señal.
+3. Cerrar el lote con `cerrar_lote` y añadirlo a `tareas()` en `run_lab.py`.
+4. Aceptar el veredicto. No se buscan parámetros hasta que algo brille.

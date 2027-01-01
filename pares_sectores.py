@@ -20,7 +20,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-import figuras   # _boot_media, _bh
+import estadistica as es
 
 SECTORES = {
     "XLE": "Energía", "XLF": "Financiero", "XLK": "Tecnología", "XLV": "Salud",
@@ -92,9 +92,8 @@ def _boot_ep(x, n_boot=3000, seed=17):
     rng = np.random.default_rng(seed)
     ms = np.array([x[rng.integers(0, k, k)].mean() for _ in range(n_boot)])
     lo, hi = np.percentile(ms, [5, 95]); m = float(np.mean(x))
-    p = float(np.mean(ms <= 0)) if m > 0 else float(np.mean(ms >= 0))
     return {"n": k, "media": round(m, 2), "ic": [round(float(lo), 2), round(float(hi), 2)],
-            "p": round(min(1.0, 2 * p), 4)}
+            "p": round(es.p_dos_colas(ms), 4)}
 
 
 def evaluar_pares_sectores(sintetico=False):
@@ -105,6 +104,7 @@ def evaluar_pares_sectores(sintetico=False):
         return None
     tks = list(px.columns)
     fechas = [d.strftime("%Y-%m") for d in px.index]
+    dias = es.dias_ordinales(px.index)
 
     # 1) cointegración de todos los pares + FDR
     pares, pv = [], []
@@ -118,7 +118,7 @@ def evaluar_pares_sectores(sintetico=False):
             pares.append((a, b)); pv.append(float(p))
     if not pares:
         return None
-    mask = figuras._bh(pv, q=0.10)
+    mask = es.bh(pv, q=0.10)
     cointegrados = [(pares[k], pv[k]) for k in range(len(pares)) if mask[k]]
     mejores = sorted(zip(pares, pv), key=lambda x: x[1])[:8]
 
@@ -147,6 +147,7 @@ def evaluar_pares_sectores(sintetico=False):
 
     # 2) reversión de los pares que cointegran (agregado, por episodio)
     acc = {h: [] for h in HZ}
+    cuando = {h: [] for h in HZ}
     por_mes = {h: {} for h in HZ}
     n_ev = 0
     for (a, b), _p in cointegrados:
@@ -173,6 +174,7 @@ def evaluar_pares_sectores(sintetico=False):
                         pnl = pnl / (1.0 + abs(bt))
                         if np.isfinite(pnl):
                             acc[h].append(pnl)
+                            cuando[h].append(dias[t])
                             por_mes[h].setdefault(fechas[t], []).append(pnl)
 
     puntos = []
@@ -180,12 +182,13 @@ def evaluar_pares_sectores(sintetico=False):
         x = acc[h]
         if len(x) < 30:
             continue
-        m, ic, p1 = figuras._boot_media(x, bloque=max(10, h // 2))
+        r = es.boot_grupos(x, es.grupo_temporal(cuando[h], h))
+        if r["ic"][0] is None:
+            continue
         ep = np.array([float(np.mean(v)) for v in por_mes[h].values()])
         rep = _boot_ep(ep)
-        puntos.append({"h": h, "etiqueta": LAB[h], "valor": round(m, 2),
-                       "ic_lo": round(ic[0], 2), "ic_hi": round(ic[1], 2), "n": len(x),
-                       "p": min(1.0, 2 * p1),
+        puntos.append({"h": h, "etiqueta": LAB[h], "valor": r["m"],
+                       "ic_lo": r["ic"][0], "ic_hi": r["ic"][1], "n": len(x), "p": r["p"],
                        "ep_media": rep["media"] if rep else None,
                        "ep_p": rep["p"] if rep else None,
                        "ep_n": rep["n"] if rep else None})
@@ -193,7 +196,7 @@ def evaluar_pares_sectores(sintetico=False):
         return _sin_resultado("Hay pares cointegrados, pero no se acumulan suficientes eventos de "
                               "divergencia (≥2σ) para medir la reversión con fiabilidad.")
 
-    mask2 = figuras._bh([p["p"] for p in puntos], q=0.10)
+    mask2 = es.bh([p["p"] for p in puntos], q=0.10)
     for p, ok in zip(puntos, mask2):
         p["sig_cruda"] = bool(p["ic_lo"] > 0 or p["ic_hi"] < 0)
         p["sig_fdr"] = bool(ok)
@@ -218,7 +221,7 @@ def evaluar_pares_sectores(sintetico=False):
         "tipo": "reversion_sectores", "nombre": "Reversión del spread entre sectores cointegrados",
         "color": "#5fb7c4", "n_eventos": n_ev,
         "puntos": [{"etiqueta": p["etiqueta"], "valor": p["valor"], "ic_lo": p["ic_lo"],
-                    "ic_hi": p["ic_hi"], "n": p["n"], "sig_cruda": p["sig_cruda"],
+                    "ic_hi": p["ic_hi"], "n": p["n"], "p": p["p"], "sig_cruda": p["sig_cruda"],
                     "sig_fdr": p["sig_fdr"]} for p in puntos],
     }
     ep_txt = "".join(
@@ -240,6 +243,7 @@ def evaluar_pares_sectores(sintetico=False):
         "figuras": [bloque],
         "n_celdas": len(puntos),
         "n_fdr": n_fdr,
+        "n_favor": sum(1 for p in puntos if p["sig_fdr"] and p["valor"] > 0),
         "nota_fdr": (f"Se probaron {len(pares)} pares de sectores para cointegración. Probar tantos "
                      f"garantiza falsos positivos, así que se aplica Benjamini-Hochberg: sobreviven "
                      f"{len(cointegrados)}. Pares cointegrados: {lista}."),

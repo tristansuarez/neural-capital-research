@@ -9,435 +9,56 @@
 <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;700&family=JetBrains+Mono:wght@400;500;700&family=Inter:wght@400;500&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="styles.css">
 <style>
-  .chat-caja{max-width:860px;margin:22px auto 0}
-  .chat-hist{display:flex;flex-direction:column;gap:14px;margin-bottom:16px}
-  .msg{max-width:88%;padding:12px 16px;border-radius:14px;font-size:.95rem}
-  .msg.tu{align-self:flex-end;background:var(--panel2);border:1px solid var(--line)}
-  .msg.lab{align-self:flex-start;background:var(--panel);border:1px solid var(--line)}
-  .msg.lab .frag{border-left:3px solid var(--oro);padding:8px 12px;margin:10px 0;background:var(--panel2);border-radius:0 10px 10px 0}
-  .msg.lab .frag .fuente{font-size:.78rem;color:var(--muted);margin-bottom:4px}
-  .msg.lab .frag .fuente a{color:var(--si);text-decoration:none}
-  .msg.lab .frag .txt{color:var(--text)}
-  .chat-form{display:flex;gap:10px}
-  .chat-form input{flex:1;background:var(--panel);border:1px solid var(--line);border-radius:12px;
-    padding:12px 16px;color:var(--text);font-family:inherit;font-size:.95rem}
-  .chat-form input:focus{outline:none;border-color:var(--oro)}
-  .chat-form button{background:var(--oro);color:var(--ink);border:0;border-radius:12px;
-    padding:12px 20px;font-weight:600;cursor:pointer;font-family:inherit}
-  .chips{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0}
-  .chips button{background:var(--panel);border:1px solid var(--line);border-radius:999px;
-    color:var(--muted);padding:6px 14px;font-size:.85rem;cursor:pointer;font-family:inherit}
-  .chips button:hover{border-color:var(--oro);color:var(--text)}
-  .aviso-chat{font-size:.82rem;color:var(--faint);margin-top:14px}
+  .chat-hist{display:flex; flex-direction:column; gap:14px; margin:18px 0 16px}
+  .msg{max-width:100%; padding:14px 18px; border-radius:14px; font-size:15px; min-width:0}
+  .msg.tu{align-self:flex-end; max-width:85%; background:var(--panel2); border:1px solid var(--line)}
+  .msg.lab{align-self:stretch; background:var(--panel); border:1px solid var(--line)}
+  .informe h3{font-family:'Space Grotesk',sans-serif; font-size:18px; font-weight:600; margin-bottom:6px}
+  .informe h3 a{color:var(--text); text-decoration:none; border-bottom:1px solid var(--oro-dim)}
+  .informe h3 a:hover{color:var(--oro)}
+  .parte{display:grid; grid-template-columns:150px 1fr; gap:4px 18px; padding:10px 0; border-top:1px solid rgba(38,48,61,.6); color:#b6c1cd}
+  .parte>div{min-width:0} .parte>div:only-child{grid-column:1 / -1}
+  .parte b{color:var(--text)} .parte a{color:var(--si)}
+  .pt{font-size:13px; color:#8f9bab; padding-top:1px}
+  .enlace{all:unset; cursor:pointer; color:var(--si); font-size:13.5px; margin-right:10px; border-bottom:1px solid rgba(95,183,196,.35)}
+  .enlace:hover{color:var(--oro)} .enlace:focus-visible{outline:2px solid var(--oro)}
+  .comentario{margin-top:10px; padding:12px 14px; background:var(--panel2); border-radius:10px; color:#cbd5df}
+  .comentario .sub{font-size:12.5px; color:#e9a36f; margin-top:8px}
+  .comentario mark{background:none; color:#e9a36f; text-decoration:underline dotted}
+  .chat-form{display:flex; gap:10px; position:sticky; bottom:12px; z-index:5; background:var(--ink); padding:6px 0; border-radius:12px}
+  .chat-form input{flex:1; min-width:0; background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:13px 16px; color:var(--text); font-family:inherit; font-size:16px}
+  .chat-form input:focus{outline:none; border-color:var(--oro)}
+  .chat-form button{background:var(--oro); color:var(--ink); border:0; border-radius:12px; padding:12px 20px; font-weight:600; cursor:pointer; font-family:inherit; font-size:15px}
+  .chips{display:flex; flex-wrap:wrap; gap:8px; margin:16px 0 0}
+  .chips button{background:var(--panel); border:1px solid var(--line); border-radius:999px; color:#b6c1cd; padding:7px 14px; font-size:13.5px; cursor:pointer; font-family:inherit}
+  .chips button:hover{border-color:var(--oro); color:var(--text)}
+  .cerebro{display:flex; flex-wrap:wrap; align-items:center; gap:10px 14px; margin-top:22px; padding-top:16px; border-top:1px solid var(--line); font-size:13.5px; color:#8f9bab}
+  .cerebro button{background:none; border:1px solid var(--oro-dim); border-radius:10px; color:var(--oro); padding:8px 14px; cursor:pointer; font-family:inherit; font-size:13.5px}
+  .cerebro button:disabled{opacity:.5; cursor:default}
+  @media (max-width:640px){ .parte{grid-template-columns:1fr} .msg{padding:13px 14px} }
 </style>
 </head>
 <body data-page="analista">
 
   <div id="topnav"></div>
 
-  <div class="wrap">
-    <div class="chat-caja">
-      <h1 class="model-title">Analista del laboratorio</h1>
-      <div class="tipo">&#9656; buscador sobre los datos publicados &middot; no genera texto, recupera lo que el laboratorio ya escribi&oacute;</div>
-
-      <div class="chips" id="chips"></div>
-
-      <div id="cerebro-caja" style="margin:6px 0 14px">
-        <button id="cerebro-btn" type="button" style="background:var(--panel);border:1px solid var(--oro);
-          border-radius:12px;color:var(--oro);padding:10px 18px;cursor:pointer;font-family:inherit;font-weight:600">
-          &#9889; Activar el analista (IA en tu navegador)
-        </button>
-        <span id="cerebro-estado" class="ch-sub" style="margin-left:10px"></span>
-        <div class="ch-sub" style="margin-top:6px;color:var(--faint)">La primera vez descarga un modelo
-          (~700 MB) que corre en TU navegador: nada sale de tu m&aacute;quina, no hay servidores ni claves.
-          Requiere un navegador moderno (Chrome/Edge). Sin activarlo, el buscador funciona igual.</div>
-      </div>
-      <div class="chat-hist" id="hist"></div>
-
-      <form class="chat-form" id="form">
-        <input id="preg" type="text" autocomplete="off"
-               placeholder="Pregunta sobre los resultados, los registros forward o las noticias&hellip;">
-        <button type="submit">Buscar</button>
-      </form>
-
-      <div class="aviso-chat">Sin activar, este analista <b>no es un modelo de lenguaje</b>: busca en
-      resultados.json y en los registros CSV p&uacute;blicos del repositorio y devuelve los fragmentos
-      relevantes, con enlace a su fuente. No opina, no predice y no inventa. Al activarlo, un modelo peque\u00f1o corre EN TU NAVEGADOR y redacta las respuestas usando solo esos datos como contexto: entonces s\u00ed opina, y se dice. El an&aacute;lisis de
-      noticias con LLM corre en local y solo sus veredictos (auditables) se publican aqu&iacute;.
-      Nada de esto es recomendaci&oacute;n de inversi&oacute;n.</div>
+  <div class="wrap" style="max-width:880px">
+    <h1 class="model-title">Analista</h1>
+    <p class="lead">Lee los resultados y los registros del laboratorio y razona sobre ellos: qu&eacute; hizo cada estrategia, qu&eacute; est&aacute; demostrado y qu&eacute; cabe en el azar.</p>
+    <div class="chips" id="chips"></div>
+    <div class="chat-hist" id="hist" aria-live="polite"></div>
+    <form class="chat-form" id="form">
+      <input id="preg" type="text" autocomplete="off" aria-label="Tu pregunta" placeholder="Una estrategia, una minera, un valor&hellip;">
+      <button type="submit">Preguntar</button>
+    </form>
+    <div class="cerebro">
+      <button id="cerebro-btn" type="button">A&ntilde;adir comentario de un modelo de lenguaje</button>
+      <span id="cerebro-estado">Opcional. Descarga unos 700 MB la primera vez y corre en tu navegador: no se env&iacute;a nada a ning&uacute;n servidor. Es un modelo peque&ntilde;o: las cifras que no consten en el informe salen subrayadas.</span>
     </div>
     <footer><div>Laboratorio experimental &middot; contenido educativo &middot; no es recomendaci&oacute;n de inversi&oacute;n.</div></footer>
   </div>
 
   <script src="app.js"></script>
-  <script>
-  (function(){
-    'use strict';
-    var FRAGS = [];
-    var LISTO = false;
-
-    function norm(s){
-      return (s||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
-    }
-    function limpiaHTML(s){
-      s = (s || '')
-        .replace(/<\/(tr|thead|tbody)>/gi, ' \u00b7 ')
-        .replace(/<\/(td|th)>/gi, ' ')
-        .replace(/<(td|th)[^>]*>/gi, ' ')
-        .replace(/<br\s*\/?\s*>/gi, ' \u00b7 ');
-      var d = document.createElement('div'); d.innerHTML = s;
-      return (d.textContent || '').replace(/(\s*\u00b7\s*){2,}/g,' \u00b7 ')
-                                  .replace(/\s+/g,' ').trim();
-    }
-    function trocea(texto, maxLen){
-      // corta en frases y agrupa en fragmentos de tamaño legible
-      var frases = texto.split(/(?<=[.!?])\s+/), out = [], cur = '';
-      frases.forEach(function(f){
-        if((cur + ' ' + f).length > maxLen && cur){ out.push(cur.trim()); cur = f; }
-        else cur = cur ? cur + ' ' + f : f;
-      });
-      if(cur.trim()) out.push(cur.trim());
-      return out;
-    }
-    function addFrag(titulo, texto, fuente, enlace, clase){
-      var t = (texto||'').trim();
-      if(t.length < 25) return;
-      FRAGS.push({titulo: titulo||'', texto: t, fuente: fuente, enlace: enlace||null, clase: clase||'resultado',
-                  ntit: norm(titulo), ntx: norm(t)});
-    }
-    function parseCSV(txt){
-      var lineas = txt.split(/\r?\n/).filter(function(l){return l.trim();});
-      if(lineas.length < 2) return [];
-      var cab = lineas[0].split(',');
-      return lineas.slice(1).map(function(l){
-        // división simple: los CSV del laboratorio no llevan comas entre comillas
-        var v = l.split(','), o = {};
-        cab.forEach(function(c,i){ o[c] = (v[i]||'').trim(); });
-        return o;
-      });
-    }
-
-    function cargar(){
-      var tareas = [];
-      tareas.push(fetch('resultados.json').then(function(r){return r.json();}).then(function(d){
-        (d.experimentos||[]).forEach(function(e){
-          var enlace = 'lab.html?id=' + encodeURIComponent(e.id||'');
-          (e.figuras||[]).forEach(function(b){
-            var p = (b.puntos && b.puntos[0]) || {};
-            var ver = (p.valor!==undefined) ?
-              (' Veredicto: ' + p.valor + '%/mes, p=' + p.p +
-               ', FDR ' + (p.sig_fdr ? 'superado' : 'no superado') + '.') : '';
-            addFrag(b.tipo || b.nombre,
-                    limpiaHTML((b.razon||'') + ' ' + (b.extra||'')) + ver,
-                    e.etiqueta, enlace);
-          });
-          trocea(limpiaHTML((e.intro||'') + ' ' + (e.nota||'') + ' ' + (e.nota_fdr||'')), 320)
-            .forEach(function(tx){ addFrag(e.etiqueta, tx, e.etiqueta, enlace); });
-        });
-      }).catch(function(){}));
-
-      tareas.push(fetch('forward_mineras.csv').then(function(r){
-        if(!r.ok) throw 0; return r.text();
-      }).then(function(t){
-        parseCSV(t).forEach(function(r){
-          addFrag('Elegida ' + r.ticker + ' (' + r.mes + ')',
-            r.ticker + ' seleccionada en ' + r.mes + ' como ' + r.tipo + ' a ' + r.precio +
-            ' $ (orden: ' + (r.metrica_orden||'n/d') + ')' +
-            (r.notas ? '. Notas del analista: ' + r.notas : '') + '.',
-            'forward_mineras.csv', 'lab.html?id=forward_mineras', 'forward');
-        });
-      }).catch(function(){}));
-
-      tareas.push(fetch('noticias_mineras.csv').then(function(r){
-        if(!r.ok) throw 0; return r.text();
-      }).then(function(t){
-        parseCSV(t).forEach(function(r){
-          addFrag('Noticia ' + r.ticker + ' (' + r.mes + ')',
-            r.ticker + ': "' + r.titular + '" clasificada como ' + r.categoria +
-            ' con signo ' + r.signo + ' por el modelo ' + (r.modelo||'local') + '.',
-            'noticias_mineras.csv', 'lab.html?id=forward_mineras', 'noticia');
-        });
-      }).catch(function(){}));
-
-      tareas.push(fetch('forward_carteras.csv').then(function(r){
-        if(!r.ok) throw 0; return r.text();
-      }).then(function(t){
-        parseCSV(t).forEach(function(r){
-          addFrag('Forward ' + r.estrategia + ' (' + r.mes + ')',
-            'Estrategia ' + r.estrategia + ' en ' + r.mes + ': ' + r.posicion +
-            ' (exposicion ' + r.exposicion + ', SPY a ' + r.precio_spy + ' $).',
-            'forward_carteras.csv', 'lab.html?id=forward_carteras', 'forward');
-        });
-      }).catch(function(){}));
-
-      return Promise.all(tareas).then(function(){ LISTO = true; });
-    }
-
-    var VACIAS = new Set(('de la el los las un una y o que en a al del por para con sin es son fue como cual '
-      + 'se lo le mi tu su hay este esta esto ese esa eso mas menos muy qué cómo cuál').split(' '));
-    function buscar(q){
-      var toks = norm(q).split(/[^a-z0-9$%]+/).filter(function(t){
-        return t.length > 1 && !VACIAS.has(t);
-      });
-      if(!toks.length) return [];
-      var res = FRAGS.map(function(f){
-        var sc = 0;
-        toks.forEach(function(t){
-          if(f.ntit.indexOf(t) >= 0) sc += 3;
-          if(f.ntx.indexOf(t) >= 0) sc += 1;
-        });
-        // los tickers en mayúsculas del texto original puntúan doble si coinciden exactos
-        var mayus = q.match(/\b[A-Z]{1,5}\b/g) || [];
-        mayus.forEach(function(m){
-          if((f.titulo + ' ' + f.texto).indexOf(m) >= 0) sc += 4;
-        });
-        return {f: f, sc: sc};
-      }).filter(function(x){ return x.sc > 0; });
-      res.sort(function(a,b){ return b.sc - a.sc; });
-      return res.slice(0, 5).map(function(x){
-        var f = Object.assign({}, x.f); f.sc = x.sc; return f;
-      });
-    }
-
-    function burbuja(clase, html){
-      var d = document.createElement('div');
-      d.className = 'msg ' + clase; d.innerHTML = html;
-      document.getElementById('hist').appendChild(d);
-      d.scrollIntoView({behavior:'smooth', block:'end'});
-    }
-    function esc(s){
-      var d = document.createElement('div'); d.textContent = s; return d.innerHTML;
-    }
-    function tarjetas(hits){
-      return hits.map(function(f){
-        var fuente = f.enlace
-          ? '<a href="' + f.enlace + '">' + esc(f.fuente) + '</a>'
-          : esc(f.fuente);
-        return '<div class="frag"><div class="fuente">' + fuente + '</div>' +
-               '<div class="txt"><b>' + esc(f.titulo) + '.</b> ' + esc(f.texto) + '</div></div>';
-      }).join('');
-    }
-    function tema(q){
-      var t = q.match(/\b[A-Z]{2,5}\b/);
-      if(t) return t[0];
-      var n = norm(q).replace(/[?¿!.]/g,'').split(/\s+/).filter(function(w){
-        return w.length > 3 && !VACIAS.has(w);
-      });
-      return n.length ? n.slice(0,3).join(' ') : '';
-    }
-    var ABRE = [
-      'Sobre {T}, esto es lo que consta:',
-      'Sobre {T}, el laboratorio tiene escrito esto:',
-      'Buscando {T}, esto es lo m\u00e1s relevante que hay publicado:',
-      'De {T}, esto es lo que hay en el registro:'
-    ];
-    var abreIdx = 0;
-    function abre(t){
-      var s = ABRE[abreIdx++ % ABRE.length];
-      return t ? s.replace('{T}', '<b>' + esc(t) + '</b>') : 'Esto es lo que hay publicado:';
-    }
-    var GENERANDO = false;
-    var SALUDO = /^\s*(hola+|hol|buenas|buenos dias|buenas tardes|buenas noches|hey|hi|hello|que tal|qu\u00e9 tal|hola que tal|hola qu\u00e9 tal)[\s!.,?]*$/i;
-    function responder(q){
-      burbuja('tu', esc(q));
-      if(!MOTOR && SALUDO.test(q)){
-        burbuja('lab', '\u00a1Hola! Preg\u00fantame por los resultados del laboratorio: un m\u00e9todo ' +
-          '(volatilidad objetivo, KONCORDE\u2026), un ticker del registro de mineras (BTG, HMY\u2026) ' +
-          'o una m\u00e9trica (ca\u00edda m\u00e1xima, Sharpe\u2026). Los chips de arriba son atajos. ' +
-          'Y si activas el analista con el bot\u00f3n de arriba, podr\u00e1s charlar conmigo de verdad.');
-        return;
-      }
-      if(GENERANDO){
-        burbuja('lab', 'Un momento \u2014 a\u00fan estoy con la pregunta anterior. En cuanto termine, repite esta.');
-        return;
-      }
-      if(!LISTO){ burbuja('lab', 'Un segundo, que a\u00fan estoy cargando los datos del laboratorio&hellip; repite la pregunta enseguida.'); return; }
-      var t = tema(q);
-      var pideNoticias = /noticia|titular|prensa|news/.test(norm(q));
-      var hits = buscar(q);
-      if(pideNoticias){
-        var noticias = hits.filter(function(f){ return f.clase === 'noticia'; });
-        var hayNoticiasCargadas = FRAGS.some(function(f){ return f.clase === 'noticia'; });
-        if(noticias.length){
-          burbuja('lab', abre(t) + tarjetas(noticias.slice(0,5)));
-          return;
-        }
-        var resto = hits.slice(0,3);
-        var msj = hayNoticiasCargadas
-          ? 'No hay noticias clasificadas sobre ' + (t ? '<b>' + esc(t) + '</b>' : 'eso') + ' todav\u00eda.'
-          : 'El analista local a\u00fan no ha publicado ninguna clasificaci\u00f3n de noticias (corre en la m\u00e1quina del laboratorio, no aqu\u00ed).';
-        burbuja('lab', msj + (resto.length ? ' Lo que s\u00ed consta en los dem\u00e1s registros:' + tarjetas(resto) : ''));
-        return;
-      }
-      if(MOTOR){
-        responderConCerebro(q, hits.slice(0, 5));
-        return;
-      }
-      if(!hits.length){
-        burbuja('lab', 'Sobre ' + (t ? '<b>' + esc(t) + '</b>' : 'eso') + ' no hay nada escrito en los datos publicados ' +
-          '&mdash; y prefiero decirlo a inventar. Prueba con un m\u00e9todo (KONCORDE, volatilidad objetivo&hellip;), ' +
-          'un ticker (FNV, BTG&hellip;) o una palabra clave (ca\u00edda, Sharpe, diluci\u00f3n, rechazada&hellip;).');
-        return;
-      }
-      burbuja('lab', abre(t) + tarjetas(hits));
-    }
-
-    // ---------- Analista con cerebro (WebLLM, corre en el navegador) ----------
-    var MOTOR = null, MOTOR_CARGANDO = false;
-    var MODELO_WEB = 'Llama-3.2-1B-Instruct-q4f16_1-MLC';
-    var MODELO_VIEJO = 'Qwen2.5-1.5B-Instruct-q4f16_1-MLC';
-    var SISTEMA_WEB =
-      'Eres el analista del laboratorio Neural Capital Research, esceptico y honesto: ' +
-      'este laboratorio publica tambien lo que no funciona. Responde en espanol, breve y claro, ' +
-      'USANDO SOLO los datos del contexto. Si la respuesta no esta en el contexto, di exactamente ' +
-      'que no esta en los datos publicados. Distingue hechos (con sus numeros) de tu opinion. ' +
-      'Si te saludan o charlan, responde natural y breve, como una persona. Si preguntan por algo que el laboratorio no cubre (un valor, un dato que no esta en el contexto), dilo con naturalidad y cuenta que SI cubre el laboratorio, sin inventar jamas cifras ni datos. REGLAS DURAS: (1) El laboratorio NO hace pronosticos: si te piden predecir el futuro (que pasara, cuanto valdra, volatilidad o precio dentro de X meses), di claramente que el laboratorio no predice, solo publica lo que midio, y ofrece lo medido mas cercano. (2) Cada cifra que digas debe estar LITERAL en el contexto: si no esta, no existe. Tutea siempre, nada de usted. Nada es recomendacion de inversion.';
-
-    function estadoCerebro(txt){
-      var el = document.getElementById('cerebro-estado');
-      if(el) el.textContent = txt;
-    }
-    function _crearMotor(){
-      return import('https://cdn.jsdelivr.net/npm/@mlc-ai/web-llm/+esm').then(function(webllm){
-        var conf = Object.assign({}, webllm.prebuiltAppConfig || {}, { useIndexedDBCache: true });
-        return webllm.CreateMLCEngine(MODELO_WEB, {
-          appConfig: conf,
-          initProgressCallback: function(p){
-            estadoCerebro(p && p.text ? p.text.slice(0, 90) : 'descargando modelo\u2026');
-          }
-        }).then(function(engine){
-          // limpiar la cach\u00e9 del modelo anterior para no dejar 1 GB muerto (mejor esfuerzo)
-          try {
-            if(webllm.deleteModelAllInfoInCache) webllm.deleteModelAllInfoInCache(MODELO_VIEJO, conf).catch(function(){});
-          } catch(_e){}
-          return engine;
-        });
-      });
-    }
-    function activarCerebro(){
-      if(MOTOR || MOTOR_CARGANDO) return;
-      MOTOR_CARGANDO = true;
-      var btn = document.getElementById('cerebro-btn');
-      if(btn) btn.disabled = true;
-      estadoCerebro('cargando m\u00f3dulo\u2026');
-      _crearMotor().then(function(engine){
-        MOTOR = engine; MOTOR_CARGANDO = false;
-        try { localStorage.setItem('nc_analista_activo', '1'); } catch(_e){}
-        estadoCerebro('analista activo \u2713 (modelo local en tu navegador)');
-        if(btn) btn.style.display = 'none';
-      }).catch(function(err){
-        MOTOR_CARGANDO = false;
-        if(btn){ btn.disabled = false; btn.style.display = ''; }
-        var motivo = !navigator.gpu
-          ? 'tu navegador no soporta WebGPU (prueba Chrome o Edge actualizados)'
-          : 'el motor no pudo arrancar (GPU ocupada o sin memoria; suele ser pasajero) \u2014 reint\u00e9ntalo con el bot\u00f3n. Detalle: ' + String(err).slice(0, 90);
-        estadoCerebro('no se pudo activar: ' + motivo + ' \u2014 el buscador sigue funcionando.');
-      });
-    }
-    document.getElementById('cerebro-btn').addEventListener('click', activarCerebro);
-    try {
-      if(localStorage.getItem('nc_analista_activo') === '1' && navigator.gpu){
-        estadoCerebro('reactivando desde cach\u00e9\u2026');
-        activarCerebro();
-      }
-    } catch(_e){}
-
-    function esErrorMotor(e){
-      return /buffer|abort|device|gpu|mapping|dispos|not.?loaded|unload/i.test(String(e));
-    }
-    async function _generarWeb(q, contexto, d){
-      var stream = await MOTOR.chat.completions.create({
-        messages: [
-          {role:'system', content: SISTEMA_WEB},
-          {role:'user', content: 'DATOS DEL LABORATORIO:\n' + (contexto || '(nada relevante encontrado)') +
-            '\n\nPREGUNTA: ' + q}
-        ],
-        temperature: 0.3, max_tokens: 400, stream: true
-      });
-      var texto = '';
-      for await (var trozo of stream){
-        texto += (trozo.choices[0] && trozo.choices[0].delta.content) || '';
-        d.innerHTML = esc(texto).replace(/\n/g,'<br>');
-      }
-      return texto;
-    }
-    function responderConCerebro(q, hits){
-      var contexto = hits.map(function(f, i){
-        return (i+1) + ') [' + f.fuente + '] ' + f.titulo + ': ' + f.texto;
-      }).join('\n');
-      var d = document.createElement('div');
-      d.className = 'msg lab'; d.innerHTML = '<span class="ch-sub">pensando\u2026</span>';
-      document.getElementById('hist').appendChild(d);
-      d.scrollIntoView({behavior:'smooth', block:'end'});
-      GENERANDO = true;
-      (async function(){
-        try {
-          var texto;
-          try {
-            texto = await _generarWeb(q, contexto, d);
-          } catch(err1){
-            if(!esErrorMotor(err1)) throw err1;
-            // nivel 1: resetear el chat del motor
-            d.innerHTML = '<span class="ch-sub">el motor tropez\u00f3; reintentando\u2026</span>';
-            try {
-              if(MOTOR.resetChat) await MOTOR.resetChat();
-              texto = await _generarWeb(q, contexto, d);
-            } catch(err2){
-              if(!esErrorMotor(err2)) throw err2;
-              // nivel 2: recrear el motor entero (los pesos est\u00e1n cacheados: segundos)
-              d.innerHTML = '<span class="ch-sub">reiniciando el motor (los pesos ya est\u00e1n en cach\u00e9)\u2026</span>';
-              estadoCerebro('reiniciando el motor\u2026');
-              try { MOTOR = await _crearMotor(); }
-              catch(e3){
-                MOTOR = null;
-                var btn2 = document.getElementById('cerebro-btn');
-                if(btn2){ btn2.style.display = ''; btn2.disabled = false; }
-                estadoCerebro('el motor se apag\u00f3 y no pudo reiniciarse: vuelve a activarlo con el bot\u00f3n.');
-                throw err2;
-              }
-              estadoCerebro('analista activo \u2713 (modelo local en tu navegador)');
-              texto = await _generarWeb(q, contexto, d);
-            }
-          }
-          var fuertes = hits.filter(function(f){ return (f.sc || 0) >= 5; });
-          if(fuertes.length){
-            d.innerHTML = esc(texto).replace(/\n/g,'<br>') +
-              '<div class="ch-sub" style="margin-top:10px">Fuentes usadas:</div>' + tarjetas(fuertes.slice(0,3));
-          }
-        } catch(err){
-          d.innerHTML = 'El modelo fall\u00f3 al responder (' + esc(String(err).slice(0,80)) +
-            '). Esto es lo que encontr\u00f3 el buscador:' + tarjetas(hits);
-        } finally {
-          GENERANDO = false;
-        }
-      })();
-    }
-
-    var EJEMPLOS = [
-      '¿Qué método sobrevive?',
-      '¿Por qué se rechazó FNV?',
-      '¿Qué dio el KONCORDE?',
-      'Caída máxima de la volatilidad objetivo',
-      '¿Qué noticias tiene BTG?',
-      '¿Qué es el control negativo?'
-    ];
-    var chips = document.getElementById('chips');
-    EJEMPLOS.forEach(function(e){
-      var b = document.createElement('button');
-      b.type = 'button'; b.textContent = e;
-      b.addEventListener('click', function(){ responder(e); });
-      chips.appendChild(b);
-    });
-
-    document.getElementById('form').addEventListener('submit', function(ev){
-      ev.preventDefault();
-      var inp = document.getElementById('preg');
-      var q = inp.value.trim();
-      if(q){ responder(q); inp.value = ''; }
-    });
-
-    cargar();
-  })();
-  </script>
+  <script src="analista.js"></script>
 </body>
 </html>

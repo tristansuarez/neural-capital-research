@@ -12,10 +12,9 @@ Dos tipos de aviso, ambos atados a lo que el laboratorio MIDE, no a opiniones:
      escritos en forward_mineras.csv.
 
   2. CAMBIOS DE RÉGIMEN MACRO (las puertas de M5/M6). Cruce del oro con su media
-     de 10 meses y giro del margen oro/petróleo (variación a 3 meses). Honestidad
-     medida por delante: en nuestro backtest estas puertas NO batieron a GDX con
-     significación; su valor demostrado fue recortar la caída máxima (−45% frente
-     a −77% en M6). El aviso dice el estado, no lo que hay que hacer.
+     de 10 meses y giro del margen oro/petróleo (variación a 3 meses), SOLO con meses
+     terminados: con el mes a medias el aviso podía deshacerse antes de fin de mes. Las
+     cifras del backtest se leen de resultados.json; no se escriben a mano.
 
 Deduplicación en senal_mineras_log.csv: cada aviso se manda una vez.
 Uso:  python senal_mineras.py            (ensayo: imprime, no envía)
@@ -24,54 +23,44 @@ NO es asesoramiento financiero.
 """
 from __future__ import annotations
 import argparse
-import csv
-import datetime as dt
-import os
-
 import numpy as np
 import pandas as pd
 import yfinance as yf
 
-import escaner_senales_telegram as esc
+import avisos
+import estadistica as es
 
 LOG_AVISOS = "senal_mineras_log.csv"
 LOG_FORWARD = "forward_mineras.csv"
-WEB = "https://tristansuarez.github.io/neural-capital-research/lab.html?id=forward_mineras"
+PIE = (f"📊 Registro público: {avisos.WEB}/lab.html?id=forward_mineras\n"
+       "⚠️ Operaciones ficticias de un laboratorio. No es recomendación de inversión.")
 
-PIE = ("—\n📊 Registro público y verificable: " + WEB +
-       "\n⚠️ Operaciones ficticias de un laboratorio. NO es recomendación de inversión.")
+
+def _medido(codigo):
+    """Frase con lo que el backtest dice HOY de una celda del lote de mineras."""
+    f = next((f for f in avisos.experimento("mineras_macro").get("figuras", [])
+              if str(f.get("nombre", "")).startswith(codigo)), None)
+    c = (f or {}).get("comp")
+    if not c:
+        return "En nuestro backtest, esta señal no ha demostrado ventaja."
+    firme = f["puntos"][0].get("sig_fdr") and f["puntos"][0]["valor"] > 0
+    return (f"Backtest ({codigo}, {c['meses']} meses): {c['cagr']}% anual frente a {c['cagr_r']}% de "
+            f"{c['rival']}; caída máxima {c['dd']}% frente a {c['dd_r']}%. "
+            + ("La diferencia supera la prueba estadística." if firme
+               else "La diferencia de rentabilidad no se distingue del azar."))
 
 
 # ------------------------------------------------------------- avisos ----
 def _ya_avisado():
-    vistos = set()
-    if os.path.exists(LOG_AVISOS):
-        with open(LOG_AVISOS, encoding="utf-8") as fh:
-            for r in csv.DictReader(fh):
-                vistos.add(r.get("clave"))
-    return vistos
-
-
-def _apuntar(claves):
-    nuevo = not os.path.exists(LOG_AVISOS)
-    with open(LOG_AVISOS, "a", newline="", encoding="utf-8") as fh:
-        w = csv.writer(fh)
-        if nuevo:
-            w.writerow(["clave", "registrado"])
-        ts = dt.datetime.now(dt.timezone.utc).isoformat()
-        for c in claves:
-            w.writerow([c, ts])
+    return {r.get("clave") for r in avisos.leer(LOG_AVISOS)}
 
 
 # ----------------------------------------------------- altas y bajas ----
 def _seleccion_por_mes():
     """{mes: {ticker: fila}} del registro forward."""
-    if not os.path.exists(LOG_FORWARD):
-        return {}
     out = {}
-    with open(LOG_FORWARD, encoding="utf-8") as fh:
-        for r in csv.DictReader(fh):
-            out.setdefault(r["mes"], {})[r["ticker"]] = r
+    for r in avisos.leer(LOG_FORWARD):
+        out.setdefault(r["mes"], {})[r["ticker"]] = r
     return out
 
 
@@ -92,7 +81,7 @@ def avisos_seleccion(vistos):
             lineas.append(f"🟡 Registro inaugural {ultimo} — selección inicial del filtro:")
             for tk, r in sorted(ahora.items()):
                 nota = f" · {r['notas']}" if r.get("notas") else ""
-                lineas.append(f"   • {tk} ({r['tipo']}) a {r['precio']} $ · {r['metrica_orden']}{nota}")
+                lineas.append(f"   • {tk} ({r['tipo']}) a {avisos.num(float(r['precio']), 2, False)} $ · {r['metrica_orden']}{nota}")
             claves.append(clave)
         return lineas, claves
 
@@ -105,15 +94,18 @@ def avisos_seleccion(vistos):
         r = ahora[tk]
         nota = f" · noticias: {r['notas']}" if r.get("notas") else ""
         lineas.append(f"🟢 ALTA {tk} ({r['tipo']}) — entra en la selección de {ultimo} "
-                      f"a {r['precio']} $ · {r['metrica_orden']}{nota}")
+                      f"a {avisos.num(float(r['precio']), 2, False)} $ · {r['metrica_orden']}{nota}")
         claves.append(clave)
     for tk in bajas:
         clave = f"baja:{tk}:{ultimo}"
         if clave in vistos:
             continue
         r = previo[tk]
+        motivo = avisos.experimento("forward_mineras").get("descartadas", {}).get(tk)
+        desde = min(m for m in meses if tk in sel[m] and all(tk in sel[x] for x in meses if m <= x < ultimo))
         lineas.append(f"🔴 BAJA {tk} — sale de la selección en {ultimo} "
-                      f"(entró a {r['precio']} $ en {r['mes']}). El motivo queda en la web.")
+                      f"(estaba desde {desde}; último registro, {avisos.num(float(r['precio']), 2, False)} $)."
+                      + (f" Motivo: {motivo}." if motivo else ""))
         claves.append(clave)
     if not altas and not bajas:
         clave = f"sin_cambios:{ultimo}"
@@ -141,14 +133,14 @@ def _estado_macro(sintetico=False):
             return None
         if len(gld) < 500:
             return None
-    men_g = gld.resample("ME").last().dropna()
+    men_g = es.mensual(gld).dropna()
     ma10 = men_g.rolling(10).mean()
     sobre = bool(men_g.iloc[-1] > ma10.iloc[-1])
     sobre_prev = bool(men_g.iloc[-2] > ma10.iloc[-2]) if len(men_g) > 11 else sobre
     cruce = (sobre != sobre_prev)
     margen_sube, giro = None, False
     try:
-        men_c = cl.resample("ME").last().dropna()
+        men_c = es.mensual(cl).dropna()
         m = (men_g / men_c.reindex(men_g.index)).dropna()
         var3 = m.pct_change(3)
         margen_sube = bool(var3.iloc[-1] > 0)
@@ -167,14 +159,8 @@ def avisos_macro(vistos, sintetico=False):
     if e["cruce"]:
         clave = f"cruce_oro:{e['mes']}:{'arriba' if e['sobre'] else 'abajo'}"
         if clave not in vistos:
-            if e["sobre"]:
-                lineas.append("🟢 RÉGIMEN: el oro cruza SOBRE su media de 10 meses. "
-                              "En el backtest (M5/M6), estar en mineras solo en este régimen no dio "
-                              "más retorno que GDX, pero recortó la caída máxima de −77% a −45%.")
-            else:
-                lineas.append("🔴 RÉGIMEN: el oro cruza BAJO su media de 10 meses. "
-                              "El régimen que históricamente concentró los desastres del sector: "
-                              "en el backtest, salir aquí fue lo que evitó el −77%.")
+            lineas.append(("🟢 RÉGIMEN: el oro cierra el mes SOBRE su media de 10 meses. " if e["sobre"] else
+                           "🔴 RÉGIMEN: el oro cierra el mes BAJO su media de 10 meses. ") + _medido("M5"))
             claves.append(clave)
     if e["giro"] and e["margen_sube"] is not None:
         clave = f"giro_margen:{e['mes']}:{'sube' if e['margen_sube'] else 'baja'}"
@@ -182,7 +168,7 @@ def avisos_macro(vistos, sintetico=False):
             lineas.append(("🟢 Margen oro/petróleo girando al alza (variación 3m positiva). "
                            if e["margen_sube"] else
                            "🔴 Margen oro/petróleo girando a la baja (variación 3m negativa). ")
-                          + "En el backtest esta señal sola fue ruido (M4, p=0,58): es contexto, no edge.")
+                          + _medido("M4"))
             claves.append(clave)
     return lineas, claves
 
@@ -196,24 +182,10 @@ def main(enviar=False, sintetico=False):
     if not lineas:
         print("Sin avisos nuevos.")
         return
-    cabecera = "⛏️ MINERAS · Neural Capital Research\n"
-    cuerpo = cabecera + "\n".join(lineas)
-    if enviar:
-        ok_alguno = False
-        for trozo in esc.trocear_con_pie(cuerpo, PIE):
-            ok, msg = esc.enviar_telegram(trozo)
-            ok_alguno = ok_alguno or ok
-            if not ok:
-                print("Telegram:", msg)
-        if ok_alguno:
-            _apuntar(claves)
-            print(f"Enviados {len(lineas)} aviso(s); {len(claves)} clave(s) apuntadas.")
-        else:
-            print("No se envió nada: no se apunta la deduplicación (se reintentará).")
-    else:
-        print("--- ENSAYO (no se envía; usa --enviar) ---")
-        print(cuerpo.replace("", "").replace("", ""))
-        print(PIE)
+    avisos.REAL = enviar
+    avisos.publicar("⛏️ MINERAS\n" + "\n".join(lineas), enviar, PIE)
+    ts = avisos.ahora()
+    avisos.anexar(LOG_AVISOS, ["clave", "registrado"], [[c, ts] for c in claves])
 
 
 if __name__ == "__main__":

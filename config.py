@@ -14,6 +14,8 @@ ACTIVOS = {
     "paladio": {"yahoo": "PA=F",  "stooq": "xpdusd"},
     "cobre":   {"yahoo": "HG=F",  "stooq": "hg.f"},
     "sp500":   {"yahoo": "^GSPC", "stooq": "^spx"},
+    # Con dividendos: es lo que cobra quien compra y mantiene. Para comparar estrategias.
+    "sp500_dividendos": {"yahoo": "SPY", "stooq": "spy.us"},
 }
 
 # Anos de historico a descargar.

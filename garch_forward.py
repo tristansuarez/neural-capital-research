@@ -17,14 +17,23 @@ Como se mide, con honestidad y fuera de muestra:
   - El titular es cuanto mejora el GARCH el error del ingenuo (%), con su significancia
     por bootstrap por bloques. Si el intervalo no cruza el cero, la mejora es real.
 
+CORRECCION DE ENERO DE 2027: la «correlacion prevision-realidad» que se publicaba (0,93 en
+oro) comparaba la prevision con la volatilidad de los 21 dias ANTERIORES, es decir, con algo
+que el modelo ya habia visto. Ahora se compara con la de los 21 dias SIGUIENTES, que es lo
+que se intenta prever, y se publica al lado la del modelo ingenuo. El titular (mejora del
+error) nunca tuvo ese problema.
+
 NO es asesoramiento financiero.
 """
 from __future__ import annotations
 import numpy as np
 import pandas as pd
 
+import zlib
+
 import config
 import data
+import estadistica as es
 
 ANNUAL = float(np.sqrt(252))
 NAIVE_WIN = 21          # ventana del baseline ingenuo (vol. reciente)
@@ -52,7 +61,7 @@ SKILL_SET = set(HORIZONTES_G)
 
 def _serie_sintetica(activo):
     """Serie de precios sintética con clustering de volatilidad (para pruebas offline)."""
-    seed = abs(hash(activo)) % (2**31)
+    seed = zlib.crc32(activo.encode())       # hash() cambia en cada ejecución
     rng = np.random.default_rng(seed)
     n = 3500
     sigma2 = 1.0
@@ -85,25 +94,6 @@ def _qlike(realized_var, forecast_var):
     return rv / fv - np.log(rv / fv) - 1.0
 
 
-def _bootstrap_mejora(perd_naive, perd_garch, n_boot=2000, seed=11, bloque=21):
-    """Bootstrap por bloques de la mejora % = (error_ingenuo - error_garch)/error_ingenuo*100."""
-    rng = np.random.default_rng(seed)
-    n = len(perd_garch)
-    if n < bloque + 1:
-        return {"p_valor": 1.0, "ic90": [0.0, 0.0]}
-    nb = max(1, n // bloque)
-    mejoras = []
-    for _ in range(n_boot):
-        starts = rng.integers(0, n - bloque + 1, size=nb)
-        idx = np.concatenate([np.arange(s, s + bloque) for s in starts])
-        mn = perd_naive[idx].mean()
-        mejoras.append(((mn - perd_garch[idx].mean()) / mn * 100.0) if mn != 0 else 0.0)
-    mejoras = np.array(mejoras)
-    lo, hi = np.percentile(mejoras, [5, 95])
-    return {"p_valor": round(float(np.mean(mejoras <= 0)), 4),
-            "ic90": [round(float(lo), 2), round(float(hi), 2)]}
-
-
 def _sin_datos(msg, activo="oro"):
     return {"id": f"garch_{activo}", "etiqueta": f"GARCH (volatilidad {ARTICULO[activo]})",
             "tipo": "Volatilidad · GARCH(1,1) · fuera de muestra",
@@ -124,6 +114,7 @@ def evaluar_garch(sintetico=False, activo="oro"):
     fc_g, fc_n, rv_real, ev_idx = [], [], [], []
     HZ_g = {h: [] for h in HORIZONTES_G}   # QLIKE del GARCH por horizonte
     HZ_n = {h: [] for h in HORIZONTES_G}   # QLIKE del ingenuo por horizonte
+    V21 = []                               # (i, vol prevista, vol ingenua, vol realizada DESPUÉS), a 21 sesiones
     RATIO = {h: [] for h in PREV_H}        # vol_real/vol_prevista por horizonte (calibra bandas)
     omega = alpha = beta = mu = sigma2 = last_r = None
     alpha_beta = None
@@ -165,6 +156,8 @@ def evaluar_garch(sintetico=False, activo="oro"):
                 naive_avg = float(np.var(vals[t - NAIVE_WIN:t]))   # vol reciente (21d): mismo ingenuo a todo plazo
                 HZ_g[hh].append(_qlike(real_avg, fc_avg))
                 HZ_n[hh].append(_qlike(real_avg, naive_avg))
+                if hh == NAIVE_WIN:
+                    V21.append((t, np.sqrt(fc_avg), np.sqrt(naive_avg), np.sqrt(real_avg)))
         # actualizar el filtro para mañana
         sigma2 = f_var
         last_r = vals[t]
@@ -175,24 +168,15 @@ def evaluar_garch(sintetico=False, activo="oro"):
 
     fc_g = np.array(fc_g); fc_n = np.array(fc_n); rv_real = np.array(rv_real)
     perd_g, perd_n = _qlike(rv_real, fc_g), _qlike(rv_real, fc_n)
-    mejora = (perd_n.mean() - perd_g.mean()) / perd_n.mean() * 100.0
-    sig = _bootstrap_mejora(perd_n, perd_g)
+    sig = es.boot_mejora(perd_n, perd_g, bloque=NAIVE_WIN)
+    mejora = sig["m"]
 
-    # curvas: vol prevista (GARCH) vs vol realizada suavizada (21d), anualizadas en %
-    vol_prev = np.sqrt(fc_g) * ANNUAL
-    rolled = pd.Series(vals).rolling(NAIVE_WIN).std().values
-    vol_real = rolled[ev_idx] * ANNUAL
-    f_ev = fechas[ev_idx]
-
-    # alinear y limpiar NaN
-    mask = np.isfinite(vol_prev) & np.isfinite(vol_real)
-    vp, vr = vol_prev[mask], vol_real[mask]
-    fechas_ev = [f_ev[i].strftime("%Y-%m-%d") for i in range(len(mask)) if mask[i]]
-    corr = float(np.corrcoef(vp, vr)[0, 1]) if len(vp) > 2 else 0.0
-
-    # acierto de régimen: ¿acierta cuándo la vol estará por encima/debajo de su mediana?
-    med = np.median(vr)
-    acierto = float(np.mean((vp > np.median(vp)) == (vr > med))) * 100.0
+    # prevista para los 21 días siguientes frente a la que de verdad hubo en esos 21 días
+    V = np.array(V21, float)
+    vp, vn, vr = V[:, 1] * ANNUAL, V[:, 2] * ANNUAL, V[:, 3] * ANNUAL
+    fechas_ev = [fechas[int(i)].strftime("%Y-%m-%d") for i in V[:, 0]]
+    corr, corr_n = float(np.corrcoef(vp, vr)[0, 1]), float(np.corrcoef(vn, vr)[0, 1])
+    acierto = float(np.mean((vp > np.median(vp)) == (vr > np.median(vr)))) * 100.0
 
     PASO = max(1, len(vp) // 600)   # no más de ~600 puntos en el gráfico
     curva = [{"fecha": fechas_ev[i], "valor": round(float(vp[i]), 1)} for i in range(0, len(vp), PASO)]
@@ -210,25 +194,31 @@ def evaluar_garch(sintetico=False, activo="oro"):
         "headline": {"valor": round(mejora, 1),
                      "etiqueta": "Mejora del error de previsión vs modelo ingenuo",
                      "sufijo": "%", "decimales": 1},
-        "significancia": {"p_valor": sig["p_valor"], "ic90": sig["ic90"],
+        "significancia": {"p_valor": sig["p"], "ic90": sig["ic"],
                           "etiqueta": "mejora vs ingenuo (%)"},
         "cards": [
-            {"k": "Correlación previsión-realidad", "v": f"{corr:.2f}", "tono": ""},
+            {"k": "Correlación con la volatilidad del mes siguiente", "v": f"{corr:.2f}", "tono": ""},
+            {"k": "La misma, con el modelo ingenuo", "v": f"{corr_n:.2f}", "tono": ""},
             {"k": "Persistencia (α+β)", "v": f"{alpha_beta:.2f}", "tono": ""},
-            {"k": "Acierto de régimen", "v": f"{acierto:.0f}%", "tono": ""},
+            {"k": "Acierta si el mes siguiente será movido o tranquilo", "v": f"{acierto:.0f}%", "tono": ""},
             {"k": "Volatilidad media anual", "v": f"{np.nanmean(vr):.1f}%", "tono": ""},
             {"k": "Días evaluados", "v": str(len(vp)), "tono": ""},
         ],
         "diagnostico": {},
         "curva": curva,
-        "curva2": {"nombre": "Volatilidad real (21d)", "datos": curva2},
+        "curva2": {"nombre": "Volatilidad que hubo después (21 días)", "datos": curva2},
         "curva_color": color,
+        "curva_nombre": "Volatilidad prevista",
         "curva_unidad": "%",
         "curva_base": round(float(np.nanmean(vr)), 1),
         "curva_titulo": f"Volatilidad {ARTICULO[activo]}: prevista vs realizada",
-        "curva_sub": (f"La línea de color es la volatilidad que el modelo anticipa para cada día; "
-                      f"la azul, la que de verdad ocurrió. Cuanto más se siguen, mejor anticipa "
-                      f"las tormentas. La línea de puntos es la volatilidad media."),
+        "curva_sub": ("La línea de color es la volatilidad que el modelo anticipa para los 21 días siguientes; "
+                      "la otra, la que de verdad hubo en esos 21 días. Donde se separan, el modelo no vio venir "
+                      "el cambio: suele ocurrir al empezar los sustos, no al terminar. La línea de puntos es "
+                      "la volatilidad media."),
+        "nota": ("Prever la volatilidad no es prever la dirección: esto dice si el precio se moverá mucho, no "
+                 "hacia dónde. Hasta enero de 2027 esta página mostraba una correlación mucho más alta (0,93 "
+                 "en oro) que comparaba la previsión con los 21 días ya pasados; era un error de medida."),
         "horizonte": _horizonte_garch(HZ_g, HZ_n, alpha_beta),
         "prevision": _prevision_actual(vals, fechas, RATIO, activo),
     }
@@ -288,10 +278,9 @@ def _horizonte_garch(HZ_g, HZ_n, alpha_beta):
         qg, qn = np.array(HZ_g[hh]), np.array(HZ_n[hh])
         if len(qg) < 50 or qn.mean() == 0:
             continue
-        mej = (qn.mean() - qg.mean()) / qn.mean() * 100.0
-        b = _bootstrap_mejora(qn, qg, bloque=max(21, hh))
-        puntos.append({"h": hh, "etiqueta": LABEL_H[hh], "valor": round(float(mej), 1),
-                       "ic_lo": b["ic90"][0], "ic_hi": b["ic90"][1], "n": int(len(qg))})
+        b = es.boot_mejora(qn, qg, bloque=max(21, 2 * hh))     # bloque mayor que la ventana solapada
+        if b:
+            puntos.append({"h": hh, **es.punto(LABEL_H[hh], b)})
     if not puntos:
         return None
     crece = puntos[-1]["valor"] > puntos[0]["valor"]

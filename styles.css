@@ -7,7 +7,7 @@
     --r:14px;
   }
   *{box-sizing:border-box;margin:0;padding:0}
-  html{scroll-behavior:smooth}
+  html{scroll-behavior:smooth; background:var(--ink)}
   body{
     background:
       radial-gradient(1200px 600px at 80% -10%, rgba(232,178,58,.06), transparent 60%),
@@ -77,7 +77,7 @@
   }
   .verdict-top{display:flex; justify-content:space-between; align-items:flex-end; gap:18px; flex-wrap:wrap}
   .sharpe-big{font-family:'JetBrains Mono',monospace; font-weight:700; font-size:60px; line-height:.9; letter-spacing:-2px}
-  .sharpe-lab{font-family:'JetBrains Mono',monospace; font-size:11px; letter-spacing:2px; text-transform:uppercase; color:var(--faint); margin-top:6px}
+  .sharpe-lab{font-size:14px; color:#a5b1be; margin-top:10px}
   .verdict-tag{
     font-family:'JetBrains Mono',monospace; font-size:13px; font-weight:700; letter-spacing:.5px;
     padding:8px 14px; border-radius:9px; white-space:nowrap;
@@ -101,7 +101,7 @@
   /* tarjetas de métricas */
   .grid{display:grid; grid-template-columns:repeat(3,1fr); gap:12px; margin-top:14px}
   .card{background:var(--panel); border:1px solid var(--line); border-radius:var(--r); padding:16px 17px}
-  .card .k{font-family:'JetBrains Mono',monospace; font-size:10.5px; letter-spacing:1.5px; text-transform:uppercase; color:var(--faint)}
+  .card .k{font-size:13px; line-height:1.35; color:#a5b1be}
   .card .v{font-family:'JetBrains Mono',monospace; font-size:24px; font-weight:700; margin-top:7px}
   .card .v.neg{color:var(--bad)} .card .v.pos{color:var(--good)}
 
@@ -112,9 +112,10 @@
 
   /* gráfico */
   .chartbox{margin-top:26px; background:var(--panel); border:1px solid var(--line); border-radius:18px; padding:20px 18px 14px}
-  .chartbox h3{font-family:'Space Grotesk',sans-serif; font-size:15px; font-weight:500; color:var(--muted); margin-bottom:4px}
+  .chartbox h3{font-family:'Space Grotesk',sans-serif; font-size:16.5px; font-weight:600; color:var(--text); margin-bottom:4px}
   .chartbox .ch-sub{font-size:12.5px; color:var(--faint); margin-bottom:14px}
-  .canvas-h{position:relative; height:300px}
+  .canvas-h{position:relative; height:300px; min-width:0}
+  .chartbox{min-width:0; container-type:inline-size}
 
   /* explicaciones */
   .explain{margin:40px 0 10px}
@@ -127,6 +128,7 @@
   details[open] summary .chev{transform:rotate(90deg)}
   details .body{padding:0 18px 18px; color:var(--muted); font-size:14px}
   details .body b{color:var(--text)}
+  .explain a,.texto a,.lead a{color:var(--si)}
 
   @keyframes accOpen{from{opacity:0; transform:translateY(-6px)} to{opacity:1; transform:none}}
   details[open] .body{animation:accOpen .28s ease}
@@ -137,11 +139,11 @@
   .opsbox h3{font-family:'Space Grotesk',sans-serif; font-size:16px; margin:0 0 4px; color:var(--text)}
   .ops-scroll{max-height:420px; overflow:auto; margin-top:14px; border-radius:10px}
   table.ops{width:100%; border-collapse:collapse; font-family:'JetBrains Mono',monospace; font-size:12.5px}
-  table.ops th{position:sticky; top:0; background:var(--panel); text-align:left; color:var(--faint); font-weight:500; text-transform:uppercase; letter-spacing:1px; font-size:10px; padding:9px 12px; border-bottom:1px solid var(--line)}
+  table.ops th{position:sticky; top:0; background:var(--panel); text-align:left; color:#8f9bab; font-weight:500; font-size:11.5px; padding:9px 12px; border-bottom:1px solid var(--line)}
   table.ops td{padding:9px 12px; border-bottom:1px solid rgba(38,48,61,.55); color:var(--text); white-space:nowrap}
   table.ops tr:last-child td{border-bottom:none}
   table.ops td.pos{color:var(--good)} table.ops td.neg{color:var(--bad)}
-  table.ops td.est-obs{color:var(--oro)} table.ops td.est-cerr{color:var(--muted)}
+  table.ops td.est-obs{color:#9aa6b3} table.ops td.est-cerr{color:var(--muted)}
   table.ops .ops-empty{color:var(--faint); text-align:center; padding:22px 12px}
 
   footer{border-top:1px solid var(--line); margin-top:46px; padding:24px 0 50px; color:var(--faint); font-size:12.5px}
@@ -194,34 +196,40 @@
   }
 
   /* ===== barra de navegación (páginas internas) ===== */
-  .topnav{position:sticky; top:0; z-index:50; background:rgba(10,13,18,.92);
+  .topnav{position:sticky; top:0; z-index:50; background:rgba(10,13,18,.94);
     -webkit-backdrop-filter:blur(10px); backdrop-filter:blur(10px); border-bottom:1px solid var(--line)}
-  .nav-inner{max-width:960px; margin:0 auto; padding:0 22px; height:62px; display:flex; align-items:center; gap:6px}
+  .nav-inner{max-width:1180px; margin:0 auto; padding:0 22px; height:60px; display:flex; align-items:center; gap:6px}
   .nav-logo{font-family:'Space Grotesk',sans-serif; font-weight:700; font-size:18px; color:var(--text);
     text-decoration:none; letter-spacing:-.3px; margin-right:auto; white-space:nowrap}
   .nav-logo b{color:var(--oro)}
-  .nav-menu{display:flex; align-items:center; gap:2px}
+  .nav-menu{display:flex; align-items:center; gap:1px}
   .nav-item{position:relative}
   .nav-trigger,.nav-link{font-family:'Space Grotesk',sans-serif; font-size:14px; color:var(--muted);
-    background:none; border:none; cursor:pointer; padding:9px 13px; border-radius:9px; text-decoration:none;
+    background:none; border:none; cursor:pointer; padding:9px 11px; border-radius:9px; text-decoration:none;
     display:inline-block; white-space:nowrap}
-  .nav-trigger:hover,.nav-link:hover,.nav-item:hover .nav-trigger,.nav-item:focus-within .nav-trigger{color:var(--text); background:var(--panel)}
-  .nav-drop{position:absolute; top:calc(100% - 2px); left:0; min-width:215px; background:var(--panel2);
+  .nav-trigger:hover,.nav-link:hover,.nav-item.abierto .nav-trigger{color:var(--text); background:var(--panel)}
+  .nav-trigger.activo,.nav-link.activo{color:var(--oro)}
+  .nav-trigger:focus-visible,.nav-link:focus-visible,.nav-drop a:focus-visible,.nav-hamb:focus-visible{outline:2px solid var(--oro); outline-offset:1px}
+  .nav-drop{position:absolute; top:calc(100% + 4px); left:0; min-width:230px; max-height:calc(100vh - 90px); overflow:auto; background:var(--panel2);
     border:1px solid var(--line); border-radius:12px; padding:7px; display:none; flex-direction:column; gap:1px;
     box-shadow:0 16px 44px rgba(0,0,0,.55)}
-  .nav-item:hover .nav-drop,.nav-item:focus-within .nav-drop{display:flex}
-  .nav-drop a{color:var(--muted); text-decoration:none; font-size:14px; padding:9px 12px; border-radius:8px; white-space:nowrap}
+  .nav-item.abierto .nav-drop{display:flex}
+  .nav-drop a{color:var(--muted); text-decoration:none; font-size:14px; padding:8px 12px; border-radius:8px; white-space:nowrap}
   .nav-drop a:hover{color:var(--text); background:var(--panel)}
   .nav-drop a.active{color:var(--oro)}
-  .nav-disabled{color:var(--faint); font-size:13px; padding:9px 12px; font-style:italic}
+  .nav-hamb{display:none; font-size:22px; line-height:1; color:var(--text); background:none; border:1px solid var(--line); border-radius:9px; padding:7px 12px; cursor:pointer}
   .model-title{font-family:'Space Grotesk',sans-serif; font-size:30px; font-weight:700; letter-spacing:-.5px; margin:22px 0 2px; color:var(--text)}
   body.portada{overflow:hidden}
-  @media (max-width:760px){
-    .nav-inner{flex-wrap:wrap; height:auto; padding:10px 12px; gap:2px}
-    .nav-logo{flex-basis:100%; margin:0 0 6px; font-size:16px}
-    .nav-trigger,.nav-link{padding:8px 10px; font-size:13px}
-    .model-title{font-size:24px}
+  @media (max-width:980px){
+    .nav-hamb{display:block}
+    .nav-menu{display:none; position:absolute; top:60px; left:0; right:0; flex-direction:column; align-items:stretch; gap:2px;
+      background:var(--panel2); border-bottom:1px solid var(--line); padding:10px 16px 16px; max-height:calc(100vh - 60px); overflow:auto}
+    .nav-menu.abierto{display:flex}
+    .nav-trigger,.nav-link{width:100%; text-align:left; font-size:16px; padding:12px 10px}
+    .nav-drop{position:static; max-height:none; box-shadow:none; background:var(--panel); margin:0 0 6px}
+    .nav-drop a{font-size:15px; padding:11px 14px; white-space:normal}
   }
+  @media (max-width:640px){ .model-title{font-size:25px} .wrap{padding:0 16px} }
 
 /* Leyenda del panel de volatilidad de metales */
 .lg-row{display:flex;flex-wrap:wrap;gap:16px;margin:10px 0 6px}
@@ -256,3 +264,107 @@ table.rent td .est-obs{ font-size:12px; margin-top:2px; }
 td.mono{ font-family:'JetBrains Mono',monospace; font-size:15px; color:#e6edf3; }
 table.rent a{ color:inherit; text-decoration:none; }
 table.rent a:hover{ color:var(--oro,#e8b23a); }
+
+
+/* ---------- Textos y piezas comunes ---------- */
+.texto{font-size:14px; color:#b6c1cd; max-width:78ch}
+.texto b{color:var(--text)}
+.texto .ch-sub,.chartbox .texto .ch-sub{font-size:13.5px; color:#a5b1be}
+.texto.fdr{margin-top:12px; padding-left:12px; border-left:3px solid var(--oro-dim)}
+.texto code,.ch-sub code{font-family:'JetBrains Mono',monospace; font-size:.92em; color:var(--text)}
+.chartbox .ch-sub{color:#8f9bab}
+.lead{color:#c3ced9; font-size:16px; max-width:70ch; margin:10px 0 4px}
+.lead b{color:var(--text)}
+.mono-l{font-family:'JetBrains Mono',monospace; font-size:12.5px; line-height:1.7}
+.plegado{margin:12px 0 0; background:var(--panel2)}
+.plegado summary{font-size:14px; padding:12px 16px}
+.sin-pie{padding-bottom:6px; margin-bottom:0}
+.sharpe-big small{font-size:.42em; letter-spacing:0; margin-left:4px; color:var(--muted)}
+.v-gris{color:var(--muted); background:rgba(138,151,166,.1); border:1px solid rgba(138,151,166,.35)}
+.v-rojo{color:var(--bad); background:rgba(210,86,106,.1); border:1px solid rgba(210,86,106,.4)}
+
+/* etiquetas de veredicto */
+.etq{display:inline-block; font-size:11.5px; line-height:1.3; padding:3px 8px; border-radius:7px; margin:2px 2px 2px 0; color:var(--muted); background:rgba(138,151,166,.1); white-space:nowrap; font-family:'Inter',sans-serif}
+.etq-si{color:var(--good); background:rgba(78,201,138,.12)}
+.etq-no{color:#e5788a; background:rgba(210,86,106,.13)}
+.etq-av{color:#e9a36f; background:rgba(224,130,60,.13)}
+
+/* tablas de estrategias y de señales */
+table.ops td.nom{white-space:normal; min-width:190px; font-family:'Inter',sans-serif; font-size:13.5px}
+table.ops td.nom a{color:var(--text); text-decoration:none; border-bottom:1px solid rgba(232,178,58,.45)}
+table.ops td.nom a:hover{color:var(--oro)}
+table.ops td .sub{font-size:11.5px; color:#7f8b99; margin-top:2px; font-family:'Inter',sans-serif; white-space:normal}
+table.est td .rival{color:#7f8b99; margin-left:5px; font-size:11.5px}
+table.est td b{font-weight:700} table.est td b.pos{color:var(--good)} table.est td b.neg{color:#e5788a}
+table.est td.ver{white-space:normal; min-width:150px}
+table.ops td.flojo{color:#9aa6b3}
+table.ops td.firme{font-weight:700} table.ops td.firme.pos{background:rgba(78,201,138,.1)} table.ops td.firme.neg{background:rgba(210,86,106,.1)}
+.ops-scroll:has(table.est),.ops-scroll:has(table.matriz){max-height:none}
+.orden{all:unset; cursor:pointer; color:inherit}
+.orden:hover{color:var(--oro)} .orden:focus-visible{outline:2px solid var(--oro)}
+
+/* diagrama de bosque */
+.bosque{margin-top:6px}
+.bq-fila{display:grid; grid-template-columns:minmax(150px,270px) 1fr 62px; gap:14px; align-items:center; padding:5px 0; border-bottom:1px solid rgba(38,48,61,.5)}
+.bq-fila:last-child{border-bottom:0}
+.bq-t{font-size:12.5px; color:#b6c1cd; line-height:1.3}
+.bq-e{position:relative; height:16px}
+.bq-e i{position:absolute; display:block}
+.bq-0{top:-5px; bottom:-5px; width:1px; background:#7f8b99}
+.bq-ic{top:6px; height:4px; border-radius:2px; opacity:.55}
+.bq-p{top:3px; width:10px; height:10px; border-radius:50%; margin-left:-5px}
+.bq-v{font-family:'JetBrains Mono',monospace; font-size:12.5px; text-align:right}
+.bosque.solo{margin-top:24px}
+.bosque.solo .bq-fila{grid-template-columns:1fr; padding:0} .bosque.solo .bq-t,.bosque.solo .bq-v{display:none}
+.bosque.solo .bq-e{height:30px} .bosque.solo .bq-ic{top:10px; height:10px; border-radius:5px} .bosque.solo .bq-p{top:7px; width:16px; height:16px; margin-left:-8px; border:3px solid var(--panel)}
+@media (max-width:640px){
+  .bq-fila{grid-template-columns:1fr 54px; gap:4px 10px} .bq-t{grid-column:1 / -1}
+  .verdict{padding:20px 18px 22px}
+  .chartbox{padding:16px 14px 12px}
+  .verdict-tag{white-space:normal}
+}
+
+/* tarjetas «en vivo» del resumen */
+.vivos{display:grid; grid-template-columns:repeat(auto-fit,minmax(165px,1fr)); gap:12px; margin-top:12px}
+.vivo{background:var(--panel); border:1px solid var(--line); border-radius:var(--r); padding:15px 16px; text-decoration:none; color:var(--text); transition:border-color .2s}
+.vivo:hover,.vivo:focus-visible{border-color:var(--oro); outline:none}
+.vivo .k{font-size:13px; color:#b6c1cd; min-height:2.6em; line-height:1.3}
+.vivo .v{font-family:'JetBrains Mono',monospace; font-weight:700; font-size:25px; margin-top:4px}
+.vivo .v.pos{color:var(--good)} .vivo .v.neg{color:#e5788a}
+.vivo .v small{font-size:13px; color:var(--muted)}
+.vivo .s{font-size:12px; color:#8f9bab; margin-top:3px}
+
+.texto .ops-scroll{width:100cqw}
+.ops-scroll:has(table.largo){max-height:none; margin-top:0}
+table.ops td.val{white-space:normal; line-height:1.6}
+.sec{font-family:'Space Grotesk',sans-serif; font-size:20px; font-weight:600; margin:38px 0 0; color:var(--text)}
+.sec-sub{font-size:14px; color:#9aa6b3; max-width:76ch; margin:4px 0 0}
+.sec + .chartbox,.sec-sub + .chartbox{margin-top:14px}
+.nav-trigger,.nav-link{line-height:1.4}
+td.mono{font-size:inherit}
+.bosque .est-obs{color:#9aa6b3}
+details .body ul{margin:10px 0 0 18px} details .body li{margin:7px 0}
+.opsbox .ch-sub{font-size:13px; color:#8f9bab}
+.msg.lab{scroll-margin-top:76px}
+.msg.tu{scroll-margin-top:76px}
+
+@media (max-width:640px){
+  /* cada estrategia pasa a ser una ficha: nombre, tres cifras y veredicto */
+  table.est,table.est tbody{display:block}
+  table.est thead,table.est thead tr{display:flex; flex-wrap:wrap; gap:4px 14px; border:0}
+  table.est thead th{display:none; position:static; border:0; padding:4px 0}
+  table.est thead th:has(.orden){display:block}
+  table.est tr{display:grid; grid-template-columns:repeat(3,1fr); gap:6px 10px; padding:13px 0; border-bottom:1px solid var(--line)}
+  table.est td{display:block; border:0; padding:0; white-space:normal}
+  table.est td.nom,table.est td.ver{grid-column:1 / -1; min-width:0}
+  table.est td[data-l]::before{content:attr(data-l); display:block; font-family:'Inter',sans-serif; font-size:11.5px; color:#7f8b99}
+  table.est td .rival{display:block; margin-left:0}
+  table.est td .rival::before{content:"rival "}
+  table.largo th,table.largo td{padding:9px 6px}
+  table.ops.largo td.nom{min-width:0}
+  table.largo th:nth-child(3):last-child,table.largo td:nth-child(3):last-child{display:none}
+}
+.texto table.ops td{white-space:normal}
+.dot{flex:0 0 auto}
+.vf-row{font-size:14px}
+.visor-head .ch-sub{font-size:14.5px; color:#a5b1be; max-width:76ch}

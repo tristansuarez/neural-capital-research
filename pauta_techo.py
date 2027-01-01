@@ -8,7 +8,8 @@ Busca CORTOS contra tendencia alcista cuando se cumplen TODAS estas condiciones:
      pendiente que la primera (los retrocesos se quedan por encima de la original).
   2. FIGURA DE TECHO: dos máximos crecientes y perforación del mínimo del valle
      entre ellos.
-  3. RUPTURA de la directriz alcista.
+  3. RUPTURA de la directriz alcista. (No se comprueba aparte: perforar el valle que hay
+     entre dos máximos crecientes ya la implica.)
   4. RESISTENCIA RELEVANTE previa superada antes del giro (máximos históricos de
      la ventana anterior).
   5. PAUTA PLANA ABC en el último tramo bajista, con entrada al tocar la zona de
@@ -27,7 +28,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-import figuras
+import estadistica as es
 
 HZ = [5, 10, 21, 42]
 LAB = {5: "1 sem", 10: "2 sem", 21: "1 mes", 42: "2 meses"}
@@ -74,11 +75,18 @@ def _pivotes(c, k=5):
 
 
 def detectar_pauta(c, contadores):
-    """Aplica las cinco condiciones por capas, contando supervivientes en cada una."""
+    """Aplica las cinco condiciones por capas, contando supervivientes en cada una.
+
+    CAUSAL: el segundo máximo solo se conoce K velas después, y la pauta ABC se busca vela a
+    vela con los giros ya confirmados. (Antes se miraban los 40 días siguientes a la ruptura
+    para elegir el último rebote, y se entraba en él: eso exigía conocer el futuro.)"""
     n = len(c)
     if n < 200:
         return []
-    ph, pl = _pivotes(c)
+    K, K2 = 5, 2
+    ph, _pl = _pivotes(c, K)
+    m20 = pd.Series(c).rolling(20).mean().values
+    m50 = pd.Series(c).rolling(50).mean().values
     eventos = []
 
     # CAPA 1+2: dos máximos crecientes + perforación del valle (figura de techo)
@@ -91,7 +99,7 @@ def detectar_pauta(c, contadores):
             if c[j] < valle:
                 rot = j
                 break
-        if rot is None:
+        if rot is None or rot < b + K:        # rompe antes de que el máximo esté confirmado
             continue
         contadores["1_techo"] += 1
 
@@ -112,28 +120,28 @@ def detectar_pauta(c, contadores):
             continue
         contadores["3_resistencia"] += 1
 
-        # CAPA 5: pauta plana ABC tras la ruptura + entrada en zona de medias 20-50
-        fin = min(rot + 40, n - 1)
-        tramo = c[rot:fin]
-        if len(tramo) < 12:
-            continue
-        sub_h, sub_l = _pivotes(tramo, k=2)
-        # ABC: rebote, caída, rebote (al menos dos máximos y un mínimo intermedios)
-        if len(sub_h) < 2 or len(sub_l) < 1:
-            continue
-        contadores["4_pauta_plana"] += 1
-
-        # entrada: cuando el rebote toca la zona de medias de 20-50 y se gira
-        m20 = pd.Series(c).rolling(20).mean().values
-        m50 = pd.Series(c).rolling(50).mean().values
-        entrada = None
-        for j in range(rot + sub_h[-1], min(rot + sub_h[-1] + 15, n - 1)):
-            if not (np.isfinite(m20[j]) and np.isfinite(m50[j])):
+        # CAPA 5: pauta plana ABC tras la ruptura (rebote, caída, rebote) y, con los giros ya
+        # confirmados, entrada cuando el precio toca la zona de medias de 20-50 y se gira
+        altos = bajos = 0
+        ultimo = pauta = entrada = None
+        for j in range(rot + 2 * K2, min(rot + 40, n)):
+            i = j - K2                                     # giro que se confirma en la vela j
+            if i - K2 >= rot:
+                v = c[i - K2:j + 1]
+                if c[i] == v.max():
+                    altos, ultimo = altos + 1, i
+                elif c[i] == v.min():
+                    bajos += 1
+            if altos < 2 or bajos < 1:
                 continue
-            zona_hi = max(m20[j], m50[j]) * 1.01
-            zona_lo = min(m20[j], m50[j]) * 0.99
-            if zona_lo <= c[j] <= zona_hi and c[j + 1] < c[j]:
-                entrada = j + 1
+            if pauta is None:
+                pauta = j
+                contadores["4_pauta_plana"] += 1
+            if j - ultimo > 15 or not (np.isfinite(m20[j - 1]) and np.isfinite(m50[j - 1])):
+                continue
+            alta, baja = max(m20[j - 1], m50[j - 1]) * 1.01, min(m20[j - 1], m50[j - 1]) * 0.99
+            if baja <= c[j - 1] <= alta and c[j] < c[j - 1]:
+                entrada = j
                 break
         if entrada is None:
             continue
@@ -148,20 +156,16 @@ def backtest_pauta(sintetico=False):
         return None
     contadores = {"1_techo": 0, "2_acelerada": 0, "3_resistencia": 0,
                   "4_pauta_plana": 0, "5_entrada": 0}
-    acc = {h: [] for h in HZ}
+    est = es.EstudioEventos(HZ, min_eventos=20)
     tickers = 0
     for tk in px.columns:
-        c = px[tk].dropna().values
-        if len(c) < 300:
+        serie = px[tk].dropna()
+        if len(serie) < 300:
             continue
         tickers += 1
-        m = len(c)
-        base = {h: float(np.nanmean(c[h:] / c[:-h] - 1.0)) for h in HZ}
-        for i in detectar_pauta(c, contadores):
-            for h in HZ:
-                if i + h < m:
-                    # CORTO: gana si el precio baja -> signo negativo
-                    acc[h].append(-(c[i + h] / c[i] - 1.0 - base[h]) * 100.0)
+        # CORTO: gana si el precio baja -> dirección -1. Una entrada por vela.
+        ent = sorted(set(detectar_pauta(serie.values, contadores)))
+        est.añade(tk, es.dias_ordinales(serie.index), serie.values, {"corto": [(i, -1) for i in ent]})
 
     n_final = contadores["5_entrada"]
     filas_capas = "".join(
@@ -190,22 +194,13 @@ def backtest_pauta(sintetico=False):
                      "efectos científicos es peor. No es recomendación de inversión."),
         }
 
-    puntos = []
-    for h in HZ:
-        x = acc[h]
-        if len(x) < 20:
-            continue
-        mm, ic, p1 = figuras._boot_media(x, bloque=max(5, h // 3))
-        puntos.append({"h": h, "etiqueta": LAB[h], "valor": round(mm, 2),
-                       "ic_lo": round(ic[0], 2), "ic_hi": round(ic[1], 2),
-                       "n": len(x), "p": min(1.0, 2 * p1)})
+    res = est.mide()
+    puntos = [es.punto(LAB[h], res[("corto", h)]) for h in HZ if res.get(("corto", h))]
     if not puntos:
         return None
-    mask = figuras._bh([p["p"] for p in puntos], q=0.10)
-    for p, ok in zip(puntos, mask):
-        p["sig_cruda"] = bool(p["ic_lo"] > 0 or p["ic_hi"] < 0)
-        p["sig_fdr"] = bool(ok)
-    n_fdr = int(np.sum(mask))
+    figs = [{"tipo": "pauta_techo", "nombre": "Corto tras pauta de techo", "color": "#d2566a",
+             "n_eventos": est.n_eventos("corto"), "puntos": puntos}]
+    n_celdas, favor, contra = es.cerrar_lote(figs)
 
     return {
         "id": "pauta_techo",
@@ -218,16 +213,13 @@ def backtest_pauta(sintetico=False):
                   "de directriz, resistencia relevante previa y pauta plana ABC con entrada en la "
                   "zona de medias 20-50. Se abre CORTO: «ventaja» positiva = el precio baja después, "
                   "es decir, la estrategia acierta."),
-        "figuras": [{"tipo": "pauta_techo", "nombre": f"Corto tras pauta de techo · {n_final} señales",
-                     "color": "#d2566a", "n_eventos": n_final,
-                     "puntos": [{"etiqueta": p["etiqueta"], "valor": p["valor"], "ic_lo": p["ic_lo"],
-                                 "ic_hi": p["ic_hi"], "n": p["n"], "sig_cruda": p["sig_cruda"],
-                                 "sig_fdr": p["sig_fdr"]} for p in puntos]}],
-        "n_celdas": len(puntos),
-        "n_fdr": n_fdr,
-        "nota_fdr": (f"Se evalúan {len(puntos)} horizontes con corrección Benjamini-Hochberg "
-                     f"(FDR 10%): {n_fdr} sobreviven. La estrategia opera CONTRA la tendencia, que "
-                     f"es estadísticamente lo más difícil."),
+        "figuras": figs,
+        "n_celdas": n_celdas,
+        "n_fdr": favor + contra,
+        "n_favor": favor,
+        "nota_fdr": (f"Se evalúan {n_celdas} horizontes con corrección Benjamini-Hochberg (FDR 10%): "
+                     f"<b>{favor}</b> sobreviven a favor del método y <b>{contra}</b> en contra. La "
+                     f"estrategia opera CONTRA la tendencia, que es estadísticamente lo más difícil."),
         "nota": (tabla_capas +
                  "<br>Ojo al embudo: cada condición añadida reduce los casos. Una estrategia muy "
                  "específica parece infalible porque solo se ven los casos que encajaron, y rara vez "

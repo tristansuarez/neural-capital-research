@@ -3,98 +3,59 @@
 """
 senal_sentimiento.py — Aviso de sentimiento extremo del mercado (VIX contrario).
 ================================================================================
-Comprueba si el VIX está HOY en un extremo (decil alto = miedo, decil bajo =
-euforia) respecto a sus últimos ~2 años, y avisa por Telegram con la lectura
-contraria y el veredicto del event-study (resultados.json -> sentimiento_vix).
-
-Es el registro EN VIVO de la hipótesis contraria. Informativo, NO señal.
+Comprueba si el VIX cerró la última sesión en un extremo (decil alto = miedo, decil bajo =
+euforia) respecto a sus últimos ~2 años. Apunta todas las sesiones extremas, pero avisa
+solo al EMPEZAR un episodio: repetir el mismo estado cada día no es información nueva.
+Informativo, NO señal.
 """
 from __future__ import annotations
 import argparse
-import csv
 import datetime as dt
-import json
-import os
 
+import avisos
 import sentimiento
-import escaner_senales_telegram as esc
 
 LOG = "sentimiento_log.csv"
+DIAS_EPISODIO = 14      # ~10 sesiones, la misma separación entre eventos que usa el estudio
 
 
-def _veredicto():
-    try:
-        with open("resultados.json", encoding="utf-8") as fh:
-            d = json.load(fh)
-        e = next(x for x in d["experimentos"] if x.get("id") == "sentimiento_vix")
-    except Exception:
-        return {}
-    out = {}
-    for f in e.get("figuras", []):
-        p = next((p for p in f["puntos"] if p["etiqueta"] == "1 mes"), None) \
-            or (f["puntos"][-1] if f["puntos"] else None)
-        if p:
-            out[f["tipo"]] = (p["valor"], bool(p.get("sig_fdr", False)))
-    return out
-
-
-def _frase(senal, vd):
-    v = vd.get(senal)
-    if not v:
-        return "histórico: aún sin backtest"
-    val, sig = v
-    if sig and val > 0:
-        return f"histórico (1 mes): la hipótesis SÍ aguantó ({val:+.1f}% sobre la media)"
-    return f"histórico (1 mes): sin ventaja fiable ({val:+.1f}%)"
-
-
-def _ya_avisado_hoy(fecha):
-    if not os.path.exists(LOG):
-        return False
-    with open(LOG, encoding="utf-8") as fh:
-        return any(row.get("fecha") == fecha for row in csv.DictReader(fh))
+def _medido(senal):
+    f = next((f for f in avisos.experimento("sentimiento_vix").get("figuras", []) if f["tipo"] == senal), None)
+    p = next((p for p in (f or {}).get("puntos", []) if p["etiqueta"] == "1 mes"), None)
+    if not p:
+        return "Veredicto histórico no disponible hoy."
+    que = "el rebote esperado" if senal == "miedo" else "la corrección esperada"
+    if p.get("sig_fdr"):
+        return f"En nuestro histórico, {que} a un mes {'se cumplió' if p['valor'] > 0 else 'NO se cumplió: pasó lo contrario'}."
+    return f"En nuestro histórico, {que} a un mes no se distingue del azar ({avisos.num(p['valor'])}% sobre la media)."
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--telegram", action="store_true")
     args = ap.parse_args()
+    avisos.REAL = args.telegram
 
     est = sentimiento.estado_actual()
     if est is None:
-        print("Sin datos de VIX.")
-        return
+        raise SystemExit("Sin datos de VIX.")
     print("Estado:", est)
-    if est["senal"] is None:
-        return  # zona normal, no se avisa (el silencio es información)
-
-    fecha = dt.date.today().isoformat()
-    if _ya_avisado_hoy(fecha):
-        print("Ya avisado hoy.")
+    log = avisos.leer(LOG)
+    if est["senal"] is None or any(r["fecha"] == est["fecha"] for r in log):
         return
-
-    vd = _veredicto()
-    emoji = "😱" if est["senal"] == "miedo" else "🤑"
-    cuerpo = [f"{emoji} SENTIMIENTO EXTREMO · {fecha}",
-              f"VIX en {est['vix']} (percentil {est['percentil']} de los últimos 2 años).",
-              f"{est['lectura']}.",
-              _frase(est["senal"], vd)]
-    pie = ("🌐 tristansuarez.github.io/neural-capital-research\n"
-           "⚠️ Hipótesis contraria en prueba. No es recomendación de inversión.")
-    texto = "\n".join(cuerpo) + "\n\n" + pie
-
-    nuevo = not os.path.exists(LOG)
-    with open(LOG, "a", newline="", encoding="utf-8") as fh:
-        w = csv.writer(fh)
-        if nuevo:
-            w.writerow(["fecha", "senal", "vix", "percentil", "registrado"])
-        w.writerow([fecha, est["senal"], est["vix"], est["percentil"],
-                    dt.datetime.now(dt.timezone.utc).isoformat()])
-
-    if args.telegram:
-        esc.enviar_telegram(texto)
-    else:
-        print(texto)
+    desde = (dt.date.fromisoformat(est["fecha"]) - dt.timedelta(days=DIAS_EPISODIO)).isoformat()
+    sigue = any(r["senal"] == est["senal"] and r["fecha"] >= desde for r in log)
+    avisos.anexar(LOG, ["fecha", "senal", "vix", "percentil", "registrado"],
+                  [[est["fecha"], est["senal"], est["vix"], est["percentil"], avisos.ahora()]])
+    if sigue:
+        print("El episodio ya estaba avisado.")
+        return
+    avisos.publicar("\n".join([
+        f"{'😱 MIEDO' if est['senal'] == 'miedo' else '🤑 EUFORIA'} EN EL MERCADO · sesión del {avisos.fecha_es(est['fecha'])}",
+        f"El VIX cerró en {avisos.num(est['vix'], 1, False)}, más {'alto' if est['senal'] == 'miedo' else 'bajo'} que "
+        f"el {est['percentil'] if est['senal'] == 'miedo' else 100 - est['percentil']}% de los últimos dos años.",
+        "La opinión contraria esperaría " + ("un rebote." if est["senal"] == "miedo" else "una corrección."),
+        _medido(est["senal"])]), args.telegram)
 
 
 if __name__ == "__main__":

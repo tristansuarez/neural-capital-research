@@ -3,9 +3,11 @@
 """
 senal_plata.py
 ==============
-Señal experimental de COMPRA / VENTA de plata basada en la reversión a la media
-del par oro-plata (cointegración), que es el modelo con ventaja más defendible
-del laboratorio.
+Aviso experimental del par oro-plata: cuándo el ratio se ha alejado mucho de su media.
+
+La hipótesis (que vuelve) NO se ha cumplido en nuestros datos: tras las divergencias el
+par siguió alejándose más veces de las que volvió. El aviso se mantiene porque es un
+registro en vivo, y cada mensaje lleva el resultado histórico del día.
 
 Idea: si el ratio oro/plata se aleja mucho de su media (la plata se pone barata
 o cara respecto al oro), apostamos a que vuelve. Solo dispara cuando la
@@ -20,13 +22,12 @@ predicción del precio.
 """
 
 import argparse
-import csv
-import os
-from datetime import datetime
+from datetime import date
 
 import numpy as np
 
-import config  # noqa: F401  (asegura rutas/coherencia de configuración)
+
+import avisos
 import data
 from models import GoldSilverPairs
 
@@ -63,41 +64,39 @@ def calcular_senal(panel=None):
 
 
 def registrar(s):
-    """Guarda la señal en el CSV (una por fecha). Devuelve True si era nueva."""
-    nuevo = not os.path.exists(LOG)
-    if not nuevo:
-        with open(LOG, encoding="utf-8") as f:
-            for row in csv.reader(f):
-                if row and row[0] == s["fecha"]:
-                    return False
-    with open(LOG, "a", newline="", encoding="utf-8") as f:
-        w = csv.writer(f)
-        if nuevo:
-            w.writerow(["fecha", "precio_plata", "precio_oro", "ratio_oro_plata",
-                        "z", "accion_plata", "registrado"])
-        w.writerow([s["fecha"], s["plata"], s["oro"], s["ratio"],
-                    "" if s["z"] is None else s["z"], s["accion"],
-                    datetime.now().strftime("%Y-%m-%d %H:%M")])
+    """Guarda la divergencia en el CSV (una por sesión). Devuelve True si era nueva."""
+    if any(r["fecha"] == s["fecha"] for r in avisos.leer(LOG)):
+        return False
+    avisos.anexar(LOG, ["fecha", "precio_plata", "precio_oro", "ratio_oro_plata", "z", "accion_plata", "registrado"],
+                  [[s["fecha"], s["plata"], s["oro"], s["ratio"], "" if s["z"] is None else s["z"], s["accion"], avisos.ahora()]])
     return True
+
+
+def _medido():
+    pts = (avisos.experimento("par_oro_plata").get("horizonte") or {}).get("puntos", [])
+    if not pts:
+        return "Veredicto histórico no disponible hoy."
+    return ("Apostar a que vuelve ha rendido de media, en nuestro histórico: "
+            + " · ".join(f"{p['etiqueta']} {avisos.num(p['valor'])}%" for p in pts) + ".")
 
 
 def mensaje(s):
     if s["accion"] == "SIN SEÑAL":
-        det = s["motivo"] if s["motivo"] else (f"z={s['z']:+.2f}σ" if s["z"] is not None else "")
-        return (f"🥇🥈 PAR ORO-PLATA · {s['fecha']}\n"
-                f"Hoy NO hay señal clara ({det}).\n"
-                f"ℹ️ Sin una desviación grande, no operar es la opción honesta.\n"
-                f"⚠️ Experimental y educativo. No es recomendación de inversión.")
-    plata_emoji = "🟢" if s["accion"] == "COMPRAR" else "🔴"
-    oro_accion = "VENDER" if s["accion"] == "COMPRAR" else "COMPRAR"
-    oro_emoji = "🔴" if s["accion"] == "COMPRAR" else "🟢"
-    return (f"🥇🥈 SEÑAL PAR ORO-PLATA · {s['fecha']}\n"
-            f"{plata_emoji} {s['accion']} plata · 💵 {s['plata']}\n"
-            f"{oro_emoji} {oro_accion} oro · 💵 {s['oro']}\n"
-            f"Ratio oro/plata: {s['ratio']} · desviación z = {s['z']:+.2f}σ\n"
-            f"Es un par relativo: se opera una pata contra la otra (reversión a la media).\n"
-            f"ℹ️ Desviación estadística, no una predicción del precio.\n"
-            f"⚠️ Experimental y educativo. No es recomendación de inversión.")
+        det = s["motivo"] or (f"z = {avisos.num(s['z'], 2)}σ" if s["z"] is not None else "")
+        return f"🥇🥈 PAR ORO-PLATA · {avisos.fecha_es(s['fecha'])}\nSin divergencia destacable ({det})."
+    barata = s["accion"] == "COMPRAR"
+    return (f"🥇🥈 DIVERGENCIA ORO-PLATA · {avisos.fecha_es(s['fecha'])}\n"
+            f"La plata está {'barata' if barata else 'cara'} frente al oro: ratio {avisos.num(s['ratio'], 1, False)}, "
+            f"a {avisos.num(s['z'], 2)}σ de su media.\n"
+            f"La hipótesis de reversión pediría {'comprar plata y vender oro' if barata else 'vender plata y comprar oro'}.\n"
+            + _medido())
+
+
+def _episodio_abierto(s, dias=14):
+    """¿Ya se avisó de esta misma divergencia hace menos de dos semanas?"""
+    return any(r["accion_plata"] == s["accion"] and r["fecha"] != s["fecha"]
+               and (date.fromisoformat(s["fecha"]) - date.fromisoformat(r["fecha"])).days <= dias
+               for r in avisos.leer(LOG))
 
 
 def main():
@@ -106,16 +105,17 @@ def main():
     ap.add_argument("--siempre", action="store_true",
                     help="Publicar también los días sin señal (por defecto se calla).")
     args = ap.parse_args()
+    avisos.REAL = args.telegram
 
     s = calcular_senal()
     print(f"Plata: {s['accion']}  z={s['z']}  ratio={s['ratio']}")
-    if s["accion"] != "SIN SEÑAL":
-        registrar(s)
-
-    if args.telegram and (s["accion"] != "SIN SEÑAL" or args.siempre):
-        from escaner_senales_telegram import enviar_telegram
-        ok, det = enviar_telegram(mensaje(s))
-        print(f" Telegram: {'publicado ✅' if ok else 'FALLO: ' + det}")
+    if s["accion"] == "SIN SEÑAL":
+        if args.siempre:
+            avisos.publicar(mensaje(s), args.telegram)
+        return
+    sigue = _episodio_abierto(s)
+    if registrar(s) and not sigue:
+        avisos.publicar(mensaje(s), args.telegram)
 
 
 if __name__ == "__main__":

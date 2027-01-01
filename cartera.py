@@ -1,6 +1,6 @@
 """
-cartera.py — Construcción de cartera: lo único que ha aportado en el laboratorio.
-================================================================================
+cartera.py — Construcción de cartera: repartir en vez de predecir.
+=================================================================
 Cuatro hipótesis, ninguna predice nada. Todas se comparan contra el S&P 500 y
 contra la cartera equiponderada simple, con coste y FDR conjunto.
 
@@ -29,7 +29,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-import figuras
+import estadistica as es
 
 ANOS = 20
 COSTE = 0.05          # % por rebalanceo
@@ -69,29 +69,6 @@ def _cargar(sintetico=False):
     return pd.DataFrame(out).dropna()
 
 
-def _boot(x, seed=79, n_boot=3000):
-    x = np.asarray(x, float); x = x[np.isfinite(x)]
-    k = len(x)
-    if k < 24:
-        return None
-    rng = np.random.default_rng(seed)
-    ms = np.array([x[rng.integers(0, k, k)].mean() for _ in range(n_boot)])
-    lo, hi = np.percentile(ms, [5, 95]); m = float(np.mean(x))
-    p = float(np.mean(ms <= 0)) if m > 0 else float(np.mean(ms >= 0))
-    return {"n": k, "m": round(m, 3), "ic": [round(float(lo), 3), round(float(hi), 3)],
-            "p": round(min(1.0, 2 * p), 4)}
-
-
-def _met(r):
-    r = np.asarray(r, float); r = r[np.isfinite(r)]
-    if len(r) < 24:
-        return None
-    eq = np.cumprod(1 + r)
-    return {"cagr": round(float((eq[-1] ** (12 / len(r)) - 1) * 100), 1),
-            "dd": round(float((eq / np.maximum.accumulate(eq) - 1).min() * 100), 1),
-            "sharpe": round(float(np.mean(r) / np.std(r, ddof=1) * np.sqrt(12)), 2)}
-
-
 def _cartera(ret, pesos, cada=1, coste=COSTE):
     """Retorno mensual de una cartera con rebalanceo cada 'cada' meses.
     cada=1 mensual, cada=12 anual, cada=0 sin rebalancear (deriva libre)."""
@@ -115,12 +92,12 @@ def _cartera(ret, pesos, cada=1, coste=COSTE):
     return pd.Series(out, index=ret.index)
 
 
-def _pesos_paridad(ret, cols, ventana=126):
-    """Pesos inversamente proporcionales a la volatilidad (paridad de riesgo simple)."""
-    vol = ret[cols].rolling(ventana).std()
+def _pesos_paridad(px, cols, meses, ventana=126):
+    """Pesos inversamente proporcionales a la volatilidad de las últimas 126 SESIONES, con datos
+    del mes anterior. (Se aplicaba la ventana a retornos mensuales: eran 126 meses.)"""
+    vol = px[cols].pct_change().rolling(ventana).std().resample("ME").last().reindex(meses)
     inv = 1.0 / vol.replace(0, np.nan)
-    w = inv.div(inv.sum(axis=1), axis=0)
-    return w.shift(1)                          # usa solo información pasada
+    return inv.div(inv.sum(axis=1), axis=0).shift(1)
 
 
 def _cartera_dinamica(ret, w, coste=COSTE):
@@ -141,35 +118,25 @@ def _cartera_dinamica(ret, w, coste=COSTE):
     return pd.Series(out, index=idx)
 
 
-def _fila(nombre, razon, color, est, bh):
-    df = pd.DataFrame({"e": est, "b": bh}).dropna()
-    if len(df) < 60:
-        return None
-    r = _boot((df["e"].values - df["b"].values) * 100)
-    if r is None:
-        return None
-    me, mb = _met(df["e"].values), _met(df["b"].values)
-    if not me or not mb:
-        return None
-    return {"nombre": nombre, "razon": razon, "color": color, "n_eventos": len(df),
-            "puntos": [{"etiqueta": "exceso mensual", "valor": r["m"], "ic_lo": r["ic"][0],
-                        "ic_hi": r["ic"][1], "n": r["n"], "p": r["p"]}],
-            "extra": (f"CAGR {me['cagr']}% vs {mb['cagr']}% · caída {me['dd']}% vs {mb['dd']}% · "
-                      f"<b>Sharpe {me['sharpe']} vs {mb['sharpe']}</b>"),
-            "_sh": me["sharpe"], "_shb": mb["sharpe"], "_cagr": me["cagr"], "_dd": me["dd"]}
-
-
 def evaluar_cartera(sintetico=False):
     px = _cargar(sintetico)
     if px is None:
         return None
-    men = px.resample("ME").last()
+    men = es.mensual(px)
     ret = men.pct_change().dropna(how="all")
     if "SPY" not in ret.columns or len(ret) < 80:
         return None
     spy = ret["SPY"]
-    disp = [c for c in UNIVERSO if c in ret.columns]
+    rf, _r = es.rf_mensual(ret.index, sintetico)
     bloques, extras = [], []
+
+    def _fila(nombre, razon, color, est, rival, rival_txt="S&P 500"):
+        return es.comparar(nombre, razon, color, est, rival, rival_txt, rf)
+
+    def _met(serie):
+        serie = serie.dropna()
+        return es.metricas(serie.values, rf.reindex(serie.index).values)
+
 
     # --- C1: el rebalanceo como fuente de retorno ---
     base = [c for c in ("SPY", "GLD", "TLT") if c in ret.columns]
@@ -182,10 +149,10 @@ def evaluar_cartera(sintetico=False):
                   ("Rebalancear vende lo que subió y compra lo que bajó; con activos volátiles y poco "
                    "correlacionados eso genera retorno por sí solo. Se compara la MISMA cartera con "
                    "rebalanceo mensual contra dejarla derivar: la diferencia es el efecto puro."),
-                  "#6ec08a", mensual, nunca)
+                  "#6ec08a", mensual, nunca, "la misma sin rebalancear")
         if b:
             bloques.append(b)
-            ma, mn, mm = _met(anual.dropna().values), _met(nunca.dropna().values), _met(mensual.dropna().values)
+            ma, mn, mm = _met(anual), _met(nunca), _met(mensual)
             if ma and mn and mm:
                 extras.append(
                     f"<tr><td>Cartera 1/3 bolsa, 1/3 oro, 1/3 bonos</td>"
@@ -195,13 +162,13 @@ def evaluar_cartera(sintetico=False):
 
     # --- C2: paridad de riesgo vs pesos iguales ---
     if len(base) >= 3:
-        w = _pesos_paridad(ret, base)
+        w = _pesos_paridad(px, base, ret.index)
         par = _cartera_dinamica(ret, w.dropna())
         igual = _cartera(ret, {c: 1.0 for c in base}, cada=1)
         b = _fila("C2 · Paridad de riesgo vs pesos iguales",
                   ("Repartir para que cada activo aporte el MISMO riesgo, no el mismo capital: con "
                    "pesos iguales la bolsa domina el riesgo total y la diversificación es ilusoria."),
-                  "#5fb7c4", par, igual)
+                  "#5fb7c4", par, igual, "pesos iguales")
         if b:
             bloques.append(b)
 
@@ -230,28 +197,8 @@ def evaluar_cartera(sintetico=False):
     if not bloques:
         return None
 
-    pvals = [b["puntos"][0]["p"] for b in bloques]
-    mask = figuras._bh(pvals, q=0.10)
-    for b, ok in zip(bloques, mask):
-        p = b["puntos"][0]
-        p["sig_cruda"] = bool(p["ic_lo"] > 0 or p["ic_hi"] < 0)
-        p["sig_fdr"] = bool(ok)
-    n_fdr = int(np.sum(mask))
-
-    rk = sorted(bloques, key=lambda b: -b["_sh"])
-    filas_rk = "".join(
-        f"<tr><td>{b['nombre'].split(' · ')[0]}</td>"
-        f"<td class='{'pos' if b['_sh'] > b['_shb'] else 'est-obs'}'>{b['_sh']}</td>"
-        f"<td class='est-obs'>{b['_shb']}</td><td>{b['_cagr']}%</td>"
-        f"<td class='neg'>{b['_dd']}%</td></tr>" for b in rk)
-
-    detalle = "".join(
-        f"<div class='vf-row'><span class='dot' style='background:{b['color']}'></span>"
-        f"<b>{b['nombre']}</b></div><div class='ch-sub' style='margin:4px 0 12px 18px'>"
-        f"{b['razon']}<br><i>{b['extra']}</i></div>" for b in bloques)
-    for b in bloques:
-        b["tipo"] = b["nombre"]
-        b["nombre"] = f"{b['nombre']} · {b['n_eventos']} meses"
+    n, favor, contra = es.cerrar_lote(bloques)
+    detalle = es.detalle(bloques)
 
     tabla_reb = ""
     if extras:
@@ -267,20 +214,17 @@ def evaluar_cartera(sintetico=False):
         "modelo": "cartera",
         "figuras_panel": True,
         "intro": ("Cuatro formas de construir cartera. Ninguna predice nada: solo reparten y "
-                  "rebalancean. Es la única familia que ha aportado valor en este laboratorio, así "
-                  "que se prueba a fondo. Mira el Sharpe y la caída, no solo el exceso." + detalle),
+                  "rebalancean. Lo que se espera de ellas es menos riesgo, no más rentabilidad: mira el "
+                  "Sharpe y la caída." + detalle),
         "figuras": bloques,
-        "n_celdas": len(pvals),
-        "n_fdr": n_fdr,
-        "nota_fdr": (f"Se prueban {len(pvals)} hipótesis a la vez con corrección conjunta "
-                     f"(Benjamini-Hochberg, FDR 10%): {n_fdr} sobreviven. IMPORTANTE: aquí el exceso "
-                     f"de retorno NO es la métrica principal. Una cartera diversificada casi siempre "
-                     f"rinde menos que la bolsa sola en un periodo alcista, y aun así puede ser "
-                     f"preferible si su Sharpe es mayor y su caída mucho menor."),
-        "nota": ("<b>Ranking por retorno ajustado a riesgo</b>:"
-                 "<div class='ops-scroll'><table class='ops'><thead><tr><th>Hipótesis</th>"
-                 "<th>Sharpe</th><th>Sharpe rival</th><th>CAGR</th><th>Caída máx.</th></tr></thead>"
-                 f"<tbody>{filas_rk}</tbody></table></div>{tabla_reb}"
+        "n_celdas": n,
+        "n_fdr": favor + contra,
+        "n_favor": favor,
+        "nota_fdr": es.texto_fdr(n, favor, contra) + (
+            " Aquí el exceso de retorno NO es la métrica principal: una cartera diversificada casi "
+            "siempre rinde menos que la bolsa sola en un periodo alcista, y aun así puede ser "
+            "preferible si su Sharpe es mayor y su caída mucho menor."),
+        "nota": (es.NOTA_METRICAS + tabla_reb +
                  "<br>Ninguna de estas estrategias predice nada: es su virtud. No dependen de "
                  "acertar el futuro, solo de repartir riesgo y rebalancear con disciplina. "
                  "No es recomendación de inversión."),

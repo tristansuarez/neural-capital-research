@@ -23,6 +23,8 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
+import estadistica as es
+
 HZ_FIG = [5, 10, 21, 42, 63]
 LAB_FIG = {5: "1 sem", 10: "2 sem", 21: "1 mes", 42: "2 meses", 63: "3 meses"}
 
@@ -47,108 +49,76 @@ FIGURAS = {
 
 
 # --------------------------- detección ---------------------------
-def detectar(h, l, c, k=5, tol=0.03, win=60, buf=0.005):
-    """Devuelve lista de eventos (idx_ruptura, tipo, direccion)."""
+def _rupturas(h, l, c, k=5, tol=0.03, win=60, buf=0.005):
+    """Genera (tipo, direccion, a, b, j, nivel_en_j): dos pivotes seguidos y la vela que rompe.
+
+    CAUSAL: un pivote en b solo se conoce cuando han pasado k velas más, así que una ruptura
+    anterior a b+k no era operable. Si el precio rompe antes de que el pivote se confirme, el
+    evento se descarta (hasta enero de 2027 se contaba, y era mirar al futuro)."""
     n = len(c)
     if n < 3 * k + 10:
-        return []
+        return
     ph = [i for i in range(k, n - k) if h[i] == max(h[i - k:i + k + 1])]
     pl = [i for i in range(k, n - k) if l[i] == min(l[i - k:i + k + 1])]
-    ev = []
 
-    # Doble techo / doble suelo (dos pivotes del mismo tipo a precio similar + ruptura del cuello)
+    def primera(b, rompe):
+        for j in range(b + 1, min(b + win, n)):
+            if rompe(j):
+                return j if j >= b + k else None
+        return None
+
+    # Doble techo / doble suelo: dos pivotes a precio similar + ruptura del cuello
     for a, b in zip(ph, ph[1:]):
         if 10 <= b - a <= win and abs(h[a] - h[b]) / h[a] < tol:
             cuello = float(l[a:b + 1].min())
-            for j in range(b + 1, min(b + win, n)):
-                if c[j] < cuello * (1 - buf):
-                    ev.append((j, "doble_techo", -1)); break
+            j = primera(b, lambda j: c[j] < cuello * (1 - buf))
+            if j is not None:
+                yield "doble_techo", -1, a, b, j, cuello
     for a, b in zip(pl, pl[1:]):
         if 10 <= b - a <= win and abs(l[a] - l[b]) / l[a] < tol:
             cuello = float(h[a:b + 1].max())
-            for j in range(b + 1, min(b + win, n)):
-                if c[j] > cuello * (1 + buf):
-                    ev.append((j, "doble_suelo", +1)); break
+            j = primera(b, lambda j: c[j] > cuello * (1 + buf))
+            if j is not None:
+                yield "doble_suelo", +1, a, b, j, cuello
 
     # Líneas de tendencia / resistencia y soporte (par de pivotes -> recta -> ruptura)
     for a, b in zip(ph, ph[1:]):
-        if not (5 <= b - a <= win):
-            continue
-        slope = (h[b] - h[a]) / (b - a)
-        for j in range(b + 1, min(b + win, n)):
-            linea = h[b] + slope * (j - b)
-            if c[j] > linea * (1 + buf):
-                tipo = "ruptura_tendencia_bajista" if slope < 0 else "ruptura_resistencia"
-                ev.append((j, tipo, +1)); break
+        if 5 <= b - a <= win:
+            m = (h[b] - h[a]) / (b - a)
+            j = primera(b, lambda j: c[j] > (h[b] + m * (j - b)) * (1 + buf))
+            if j is not None:
+                yield ("ruptura_tendencia_bajista" if m < 0 else "ruptura_resistencia"), +1, a, b, j, \
+                    float(h[b] + m * (j - b))
     for a, b in zip(pl, pl[1:]):
-        if not (5 <= b - a <= win):
-            continue
-        slope = (l[b] - l[a]) / (b - a)
-        for j in range(b + 1, min(b + win, n)):
-            linea = l[b] + slope * (j - b)
-            if c[j] < linea * (1 - buf):
-                tipo = "ruptura_tendencia_alcista" if slope > 0 else "ruptura_soporte"
-                ev.append((j, tipo, -1)); break
-    return ev
+        if 5 <= b - a <= win:
+            m = (l[b] - l[a]) / (b - a)
+            j = primera(b, lambda j: c[j] < (l[b] + m * (j - b)) * (1 - buf))
+            if j is not None:
+                yield ("ruptura_tendencia_alcista" if m > 0 else "ruptura_soporte"), -1, a, b, j, \
+                    float(l[b] + m * (j - b))
 
 
-def detectar_geom(h, l, c, k=5, tol=0.03, win=60, buf=0.005):
-    """Como detectar() pero devuelve geometría (en índices de vela) para dibujar."""
-    n = len(c)
+def detectar(h, l, c, **kw):
+    """Lista de eventos (idx_ruptura, tipo, direccion)."""
+    return [(j, tipo, d) for tipo, d, _a, _b, j, _n in _rupturas(h, l, c, **kw)]
+
+
+def detectar_geom(h, l, c, **kw):
+    """Como detectar(), pero con la geometría (en índices de vela) para dibujarla."""
     out = []
-    if n < 3 * k + 10:
-        return out
-    ph = [i for i in range(k, n - k) if h[i] == max(h[i - k:i + k + 1])]
-    pl = [i for i in range(k, n - k) if l[i] == min(l[i - k:i + k + 1])]
-
-    def add(tipo, d, j, trazos):
+    for tipo, d, a, b, j, nivel in _rupturas(h, l, c, **kw):
         nombre, _dd, color = FIGURAS[tipo]
-        out.append({"tipo": tipo, "nombre": nombre, "color": color,
-                    "dir": d, "break": int(j), "trazos": trazos})
-
-    for a, b in zip(ph, ph[1:]):
-        if 10 <= b - a <= win and abs(h[a] - h[b]) / h[a] < tol:
-            cuello = float(l[a:b + 1].min())
-            for j in range(b + 1, min(b + win, n)):
-                if c[j] < cuello * (1 - buf):
-                    add("doble_techo", -1, j, [
-                        {"k": "pico", "x": int(a), "y": float(h[a])},
-                        {"k": "pico", "x": int(b), "y": float(h[b])},
-                        {"k": "hline", "y": cuello, "x0": int(a), "x1": int(j)},
-                        {"k": "break", "x": int(j), "y": float(c[j])}]); break
-    for a, b in zip(pl, pl[1:]):
-        if 10 <= b - a <= win and abs(l[a] - l[b]) / l[a] < tol:
-            cuello = float(h[a:b + 1].max())
-            for j in range(b + 1, min(b + win, n)):
-                if c[j] > cuello * (1 + buf):
-                    add("doble_suelo", +1, j, [
-                        {"k": "pico", "x": int(a), "y": float(l[a])},
-                        {"k": "pico", "x": int(b), "y": float(l[b])},
-                        {"k": "hline", "y": cuello, "x0": int(a), "x1": int(j)},
-                        {"k": "break", "x": int(j), "y": float(c[j])}]); break
-
-    for a, b in zip(ph, ph[1:]):
-        if not (5 <= b - a <= win):
-            continue
-        slope = (h[b] - h[a]) / (b - a)
-        for j in range(b + 1, min(b + win, n)):
-            linea = h[b] + slope * (j - b)
-            if c[j] > linea * (1 + buf):
-                tipo = "ruptura_tendencia_bajista" if slope < 0 else "ruptura_resistencia"
-                add(tipo, +1, j, [
-                    {"k": "line", "x0": int(a), "y0": float(h[a]), "x1": int(j), "y1": float(linea)},
-                    {"k": "break", "x": int(j), "y": float(c[j])}]); break
-    for a, b in zip(pl, pl[1:]):
-        if not (5 <= b - a <= win):
-            continue
-        slope = (l[b] - l[a]) / (b - a)
-        for j in range(b + 1, min(b + win, n)):
-            linea = l[b] + slope * (j - b)
-            if c[j] < linea * (1 - buf):
-                tipo = "ruptura_tendencia_alcista" if slope > 0 else "ruptura_soporte"
-                add(tipo, -1, j, [
-                    {"k": "line", "x0": int(a), "y0": float(l[a]), "x1": int(j), "y1": float(linea)},
-                    {"k": "break", "x": int(j), "y": float(c[j])}]); break
+        fin = {"k": "break", "x": int(j), "y": float(c[j])}
+        if tipo.startswith("doble"):
+            v = h if tipo == "doble_techo" else l
+            trazos = [{"k": "pico", "x": int(a), "y": float(v[a])},
+                      {"k": "pico", "x": int(b), "y": float(v[b])},
+                      {"k": "hline", "y": nivel, "x0": int(a), "x1": int(j)}, fin]
+        else:
+            v = h if d > 0 else l
+            trazos = [{"k": "line", "x0": int(a), "y0": float(v[a]), "x1": int(j), "y1": nivel}, fin]
+        out.append({"tipo": tipo, "nombre": nombre, "color": color, "dir": d, "break": int(j),
+                    "trazos": trazos})
     return out
 
 
@@ -201,20 +171,27 @@ def _ratio_compresion(h, l, c, corto=10, largo=50):
 
 
 def eventos_compresion(h, l, c, corto=10, largo=50, thr=0.55, buf=0.005, win=40):
-    """Eventos para el backtest: cuando una compresión fuerte ROMPE su rango (arriba/abajo)."""
+    """Eventos para el backtest: cuando una compresión fuerte ROMPE su rango (arriba/abajo).
+
+    Máquina de estados, vela a vela: se arma con la primera vela comprimida, vigila ese rango
+    hasta que rompe o caduca, y solo entonces puede armarse otra. (La versión anterior elegía la
+    vela de partida sabiendo si acabaría rompiendo, y contaba la misma ruptura varias veces.)"""
     n = len(c)
     ratio = _ratio_compresion(h, l, c, corto, largo)
-    ev, last = [], -10 ** 9
-    for i in range(largo, n):
-        if not np.isfinite(ratio[i]) or ratio[i] >= thr or (i - last) < corto:
+    ev, i = [], largo
+    while i < n:
+        if not np.isfinite(ratio[i]) or ratio[i] >= thr:
+            i += 1
             continue
-        box_hi = float(np.max(h[i - corto + 1:i + 1]))
-        box_lo = float(np.min(l[i - corto + 1:i + 1]))
+        alto = float(np.max(h[i - corto + 1:i + 1])) * (1 + buf)
+        bajo = float(np.min(l[i - corto + 1:i + 1])) * (1 - buf)
+        fin = i + win
         for j in range(i + 1, min(i + win, n)):
-            if c[j] > box_hi * (1 + buf):
-                ev.append((j, "compresion", +1)); last = i; break
-            if c[j] < box_lo * (1 - buf):
-                ev.append((j, "compresion", -1)); last = i; break
+            if c[j] > alto or c[j] < bajo:
+                ev.append((j, "compresion", +1 if c[j] > alto else -1))
+                fin = max(j, i + corto)
+                break
+        i = fin + 1
     return ev
 
 
@@ -247,40 +224,6 @@ def fuerza_figura(h, l, c, i, lookback=20):
     return float(min(100.0, round(100.0 * abs(c[i] - c[i - 1]) / (3.0 * atr))))
 
 
-# --------------------------- estadística ---------------------------
-def _boot_media(x, n_boot=2000, bloque=10, seed=7):
-    x = np.asarray(x, float); x = x[np.isfinite(x)]
-    n = len(x)
-    if n < max(2 * bloque, 30):
-        m = float(np.mean(x)) if n else 0.0
-        return m, [m, m], 1.0
-    rng = np.random.default_rng(seed)
-    nb = int(np.ceil(n / bloque)); base = np.arange(bloque)
-    med = np.empty(n_boot)
-    for i in range(n_boot):
-        idx = (rng.integers(0, n, size=nb)[:, None] + base[None, :]).ravel() % n
-        med[i] = x[idx].mean()
-    lo, hi = np.percentile(med, [5, 95]); m = float(np.mean(x))
-    p1 = float(np.mean(med <= 0)) if m > 0 else float(np.mean(med >= 0))
-    return m, [float(lo), float(hi)], p1
-
-
-def _bh(pvals, q=0.10):
-    """Benjamini-Hochberg: devuelve máscara de los que sobreviven al FDR q."""
-    p = np.asarray(pvals, float); m = len(p)
-    if m == 0:
-        return np.array([], bool)
-    orden = np.argsort(p)
-    umbral = q * (np.arange(1, m + 1) / m)
-    pasa_ord = p[orden] <= umbral
-    k = np.where(pasa_ord)[0]
-    mask = np.zeros(m, bool)
-    if len(k):
-        corte = orden[:k.max() + 1]
-        mask[corte] = True
-    return mask
-
-
 # --------------------------- datos ---------------------------
 def _ohlc_sintetico(seed, n=2600):
     rng = np.random.default_rng(seed)
@@ -293,10 +236,17 @@ def _ohlc_sintetico(seed, n=2600):
     return o, h, l, c
 
 
+def _orden(idx):
+    """Índice temporal -> segundos UTC: el calendario común de todos los valores."""
+    idx = pd.DatetimeIndex(idx)
+    idx = idx.tz_localize("UTC") if idx.tz is None else idx.tz_convert("UTC")
+    return ((idx - pd.Timestamp("1970-01-01", tz="UTC")) // pd.Timedelta(seconds=1)).values
+
+
 def _muestra_sintetica(n_tickers=25):
     for s in range(n_tickers):
         o, h, l, c = _ohlc_sintetico(1000 + s)
-        yield f"SYN{s}", (o, h, l, c, None)
+        yield f"SYN{s}", (o, h, l, c, None, np.arange(len(c)))
 
 
 def _muestra_real(n_tickers, anos):
@@ -314,7 +264,7 @@ def _muestra_real(n_tickers, anos):
                 continue
             fechas = [d.strftime("%Y-%m-%d") for d in df.index]
             yield tk, (df["Open"].values, df["High"].values, df["Low"].values,
-                       df["Close"].values, fechas)
+                       df["Close"].values, fechas, _orden(df.index))
         except Exception:
             continue
 
@@ -335,7 +285,7 @@ def _muestra_mensual(n_tickers=60, anos=15):
                 continue
             fechas = [d.strftime("%Y-%m") for d in df.index]
             yield tk, (df["Open"].values, df["High"].values, df["Low"].values,
-                       df["Close"].values, fechas)
+                       df["Close"].values, fechas, _orden(df.index))
         except Exception:
             continue
 
@@ -368,7 +318,7 @@ def _muestra_intradia(n_tickers=60, period="2y"):
                     continue
                 fechas = [d.strftime("%m-%d %Hh") for d in sub.index]
                 yield tk, (sub["Open"].values, sub["High"].values, sub["Low"].values,
-                           sub["Close"].values, fechas)
+                           sub["Close"].values, fechas, _orden(sub.index))
             except Exception:
                 continue
         time.sleep(2)
@@ -397,69 +347,39 @@ def backtest_figuras(sintetico=False, n_tickers=60, anos=10, intradia=False, men
         tipo_txt_fmt = "Chartismo · event study · {u} valores · backtest %d años" % anos
         intro_extra = ""
 
-    acc = {tipo: {h: [] for h in hz} for tipo in FIGURAS}
-    n_eventos = {tipo: 0 for tipo in FIGURAS}
-    tickers_usados = []
+    est = es.EstudioEventos(hz)
     try:
-        for _tk, datos in fuente:
-            O, H, L, C = datos[0], datos[1], datos[2], datos[3]
-            fechas = datos[4] if len(datos) > 4 else None
+        for _tk, (O, H, L, C, fechas, orden) in fuente:
             H = np.asarray(H, float); L = np.asarray(L, float); C = np.asarray(C, float)
             try:
                 ev = detectar(H, L, C) + eventos_compresion(H, L, C)
             except Exception:
                 continue
-            m = len(C)
-            base = {h: float(np.nanmean(C[h:] / C[:-h] - 1.0)) for h in hz}
-            for (i, tipo, d) in ev:
-                n_eventos[tipo] += 1
-                for h in hz:
-                    if i + h < m:
-                        acc[tipo][h].append(d * (C[i + h] / C[i] - 1.0 - base[h]) * 100.0)
+            por_tipo = {}
+            for (i, tipo, d) in sorted(set(ev)):      # una ruptura cuenta una vez por tipo
+                por_tipo.setdefault(tipo, []).append((i, d))
+            est.añade(_tk, orden, C, por_tipo)
             if graf is not None:
                 try:
                     graf[_tk] = _exportar_ticker(np.asarray(O, float), H, L, C, fechas)
                 except Exception:
                     pass
-            tickers_usados.append(_tk)
-    except Exception:
+    except Exception as e:
+        print(f"   (figuras: {e})", flush=True)
         return None
+    tickers_usados = list(est.datos)
     usados = len(tickers_usados)
 
-    # estadística por celda (tipo x horizonte) + recogida de p-valores para el FDR
-    celdas = []
-    for tipo in FIGURAS:
-        for h in hz:
-            x = acc[tipo][h]
-            if len(x) < 40:
-                continue
-            mm, ic, p1 = _boot_media(x, bloque=max(5, h // 5))
-            p2 = min(1.0, 2 * p1)                  # dos colas
-            celdas.append({"tipo": tipo, "h": h, "valor": round(mm, 2),
-                           "ic_lo": round(ic[0], 2), "ic_hi": round(ic[1], 2),
-                           "n": len(x), "p": p2})
-    if not celdas:
-        return None
-    mask = _bh([c["p"] for c in celdas], q=0.10)
-    for c, ok in zip(celdas, mask):
-        c["sig_cruda"] = bool(c["ic_lo"] > 0 or c["ic_hi"] < 0)
-        c["sig_fdr"] = bool(ok)
-
+    res = est.mide()
     figuras = []
     for tipo, (nombre, _dir, color) in FIGURAS.items():
-        pts = [c for c in celdas if c["tipo"] == tipo]
-        if not pts:
-            continue
-        figuras.append({
-            "tipo": tipo, "nombre": nombre, "color": color,
-            "n_eventos": n_eventos[tipo],
-            "puntos": [{"etiqueta": lab[c["h"]], "valor": c["valor"],
-                        "ic_lo": c["ic_lo"], "ic_hi": c["ic_hi"], "n": c["n"],
-                        "sig_cruda": c["sig_cruda"], "sig_fdr": c["sig_fdr"]} for c in pts],
-        })
+        pts = [es.punto(lab[h], res[(tipo, h)]) for h in hz if res.get((tipo, h))]
+        if pts:
+            figuras.append({"tipo": tipo, "nombre": nombre, "color": color,
+                            "n_eventos": est.n_eventos(tipo), "puntos": pts})
     if not figuras:
         return None
-    n_fdr = sum(1 for c in celdas if c["sig_fdr"])
+    n_celdas, favor, contra = es.cerrar_lote(figuras)
     return {
         "id": id_exp,
         "etiqueta": etiqueta,
@@ -471,13 +391,16 @@ def backtest_figuras(sintetico=False, n_tickers=60, anos=10, intradia=False, men
                   "orientado a su dirección (alcista = sube; bajista = baja), frente a la tasa base "
                   "del valor. «Ventaja» positiva = la figura funciona en su sentido." + intro_extra),
         "figuras": figuras,
-        "n_celdas": len(celdas),
-        "n_fdr": n_fdr,
-        "nota_fdr": (f"Se han evaluado {len(celdas)} combinaciones figura×horizonte. Tras corregir "
-                     f"por multiple-testing (Benjamini-Hochberg, FDR 10%), {n_fdr} sobreviven. "
-                     f"La columna «cruda» marca lo que parece significativo sin corregir; la columna "
-                     f"«FDR» marca lo que aguanta de verdad. La diferencia es la trampa del data mining."),
-        "nota": ("Estudio de eventos histórico con reglas reproducibles. Si casi todo «abraza el cero» "
-                 "tras la corrección, es coherente con que el chartismo no dé edge fiable. "
-                 "No es recomendación de inversión."),
+        "n_celdas": n_celdas,
+        "n_fdr": favor + contra,
+        "n_favor": favor,
+        "nota_fdr": (f"Se han evaluado {n_celdas} combinaciones figura×horizonte. Corrigiendo "
+                     f"por haber hecho tantas (Benjamini-Hochberg, FDR 10%), <b>{favor}</b> quedan a favor "
+                     f"de la figura y <b>{contra}</b> en su contra."),
+        "nota": ("Estudio de eventos histórico con reglas reproducibles. Una figura solo cuenta cuando su "
+                 "último pivote ya está confirmado (cinco velas después): antes no era operable. La "
+                 "significancia se mide con una prueba de rotación —todas las señales se desplazan juntas "
+                 "por el calendario—, porque varias acciones que rompen el mismo día son casi un solo "
+                 "dato. Universo: miembros ACTUALES del S&P 500, con el sesgo de supervivencia que eso "
+                 "implica. No es recomendación de inversión."),
     }

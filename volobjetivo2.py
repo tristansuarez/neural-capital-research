@@ -1,5 +1,5 @@
 """
-volobjetivo2.py — Lote V2: explotar el único método superviviente.
+volobjetivo2.py — Lote V2: explotar la volatilidad objetivo.     
 ==================================================================
 V1 (volatilidad objetivo) fue lo único que sobrevivió a ~70 pruebas. Este lote
 NO busca edges nuevos: estira V1 para ver si puede dar MÁS RENTABILIDAD, no solo
@@ -16,6 +16,15 @@ CONVENCIÓN UNIFORME DEL LOTE (aplicada a todas las variantes por igual):
   - El apalancamiento paga tipo corto + 50 pb.
   - Coste de rebalanceo 0,05% sobre el cambio de exposición, como en el resto
     del laboratorio.
+
+CORRECCIONES DE ENERO DE 2027 (declaradas; las predicciones de abajo no se tocan):
+  - El lote se pre-registró con «bootstrap de bloque sobre la diferencia de Sharpe» y se
+    programó un bootstrap simple sobre el exceso de retorno. Ahora se hacen las dos pruebas,
+    por bloques, más la de caída máxima, con FDR conjunto.
+  - La celda 4 (L200 vs V1f) se compara consigo misma: V1f YA tiene tope 2,0×. Queda anulada.
+  - Las celdas 9 y 10 usan un objetivo del 10%, no del 12%: no se había declarado.
+  - El Sharpe descuenta el tipo sin riesgo; antes no, y eso favorecía a las versiones con menos
+    volatilidad y con efectivo remunerado.
 
 CATORCE CELDAS, RAZÓN ECONÓMICA ESCRITA ANTES DE MIRAR DATOS:
 
@@ -70,20 +79,19 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-import figuras
+import estadistica as es
 
 ANOS = 20
 COSTE = 0.05                  # % por cambio de exposición
 SPREAD_FIN = 0.005            # 50 pb sobre el tipo corto para apalancarse
 VOL_OBJETIVO = 0.12
-RF_FALLBACK = 0.03            # si no hay ^IRX, tipo corto constante (se avisa)
 ACTIVOS = ["SPY", "GLD", "TLT", "IEF"]
 N_CELDAS_DECLARADAS = 14
 
 
 # ---------------------------------------------------------------- datos ----
 def _cargar(sintetico=False):
-    """Devuelve (precios diarios, tipo corto anualizado mensual) o (None, None)."""
+    """Precios diarios ajustados, o None."""
     if sintetico:
         rng = np.random.default_rng(91)
         n = 3200
@@ -92,9 +100,7 @@ def _cargar(sintetico=False):
         for i, tk in enumerate(ACTIVOS):
             vol = 0.008 + 0.004 * (i % 3)
             out[tk] = 100 * np.exp(np.cumsum(rng.normal(0.0003, vol, n)))
-        px = pd.DataFrame(out, index=idx)
-        rf = pd.Series(RF_FALLBACK, index=px.resample("ME").last().index)
-        return px, rf
+        return pd.DataFrame(out, index=idx)
     import datetime as dt
     import yfinance as yf
     inicio = (dt.date.today() - dt.timedelta(days=int(ANOS * 365.25))).isoformat()
@@ -102,7 +108,7 @@ def _cargar(sintetico=False):
         df = yf.download(ACTIVOS, start=inicio, auto_adjust=True, progress=False,
                          group_by="ticker", threads=True)
     except Exception:
-        return None, None
+        return None
     out = {}
     for tk in ACTIVOS:
         try:
@@ -112,63 +118,8 @@ def _cargar(sintetico=False):
         except Exception:
             continue
     if "SPY" not in out:
-        return None, None
-    px = pd.DataFrame(out).dropna()
-    # Tipo corto: T-bill 13 semanas. Si falla, constante con aviso.
-    rf = None
-    try:
-        irx = yf.download("^IRX", start=inicio, auto_adjust=True, progress=False)["Close"].dropna()
-        if len(irx) > 500:
-            rf = (irx / 100.0).resample("ME").last().reindex(
-                px.resample("ME").last().index).ffill().squeeze()
-    except Exception:
-        rf = None
-    if rf is None:
-        rf = pd.Series(RF_FALLBACK, index=px.resample("ME").last().index)
-        rf.attrs["fallback"] = True
-    return px, rf
-
-
-# ----------------------------------------------------------- estadística ----
-def _boot(x, seed=97, n_boot=3000):
-    x = np.asarray(x, float); x = x[np.isfinite(x)]
-    k = len(x)
-    if k < 24:
         return None
-    rng = np.random.default_rng(seed)
-    ms = np.array([x[rng.integers(0, k, k)].mean() for _ in range(n_boot)])
-    lo, hi = np.percentile(ms, [5, 95]); m = float(np.mean(x))
-    p = float(np.mean(ms <= 0)) if m > 0 else float(np.mean(ms >= 0))
-    return {"n": k, "m": round(m, 3), "ic": [round(float(lo), 3), round(float(hi), 3)],
-            "p": round(min(1.0, 2 * p), 4)}
-
-
-def _met(r):
-    r = np.asarray(r, float); r = r[np.isfinite(r)]
-    if len(r) < 24:
-        return None
-    eq = np.cumprod(1 + r)
-    return {"cagr": round(float((eq[-1] ** (12 / len(r)) - 1) * 100), 1),
-            "dd": round(float((eq / np.maximum.accumulate(eq) - 1).min() * 100), 1),
-            "sharpe": round(float(np.mean(r) / np.std(r, ddof=1) * np.sqrt(12)), 2)}
-
-
-def _fila(nombre, razon, color, est, bh, bench_txt, seed=97):
-    df = pd.DataFrame({"e": est, "b": bh}).dropna()
-    if len(df) < 60:
-        return None
-    r = _boot((df["e"].values - df["b"].values) * 100, seed=seed)
-    if r is None:
-        return None
-    me, mb = _met(df["e"].values), _met(df["b"].values)
-    if not me or not mb:
-        return None
-    return {"nombre": nombre, "razon": razon, "color": color, "n_eventos": len(df),
-            "puntos": [{"etiqueta": f"exceso mensual vs {bench_txt}", "valor": r["m"],
-                        "ic_lo": r["ic"][0], "ic_hi": r["ic"][1], "n": r["n"], "p": r["p"]}],
-            "extra": (f"CAGR {me['cagr']}% vs {mb['cagr']}% · caída {me['dd']}% vs {mb['dd']}% · "
-                      f"<b>Sharpe {me['sharpe']} vs {mb['sharpe']}</b> (benchmark: {bench_txt})."),
-            "_sh": me["sharpe"], "_shb": mb["sharpe"], "_cagr": me["cagr"], "_dd": me["dd"]}
+    return pd.DataFrame(out).dropna()
 
 
 # ---------------------------------------------------------------- motor ----
@@ -198,7 +149,7 @@ def _estrategia(ret_men_base, expo, rf_men, coste=COSTE, spread=SPREAD_FIN):
     Con expo>1 la parte (1−expo) es negativa: se paga el tipo corto, y el spread
     se añade aparte sobre el exceso apalancado."""
     expo = expo.reindex(ret_men_base.index)
-    rf_m = rf_men.reindex(ret_men_base.index).ffill() / 12.0
+    rf_m = rf_men.reindex(ret_men_base.index)
     apal = (expo - 1.0).clip(lower=0.0)
     camb = expo.diff().abs().fillna(0)
     r = (ret_men_base * expo + (1.0 - expo) * rf_m
@@ -227,16 +178,19 @@ def _expo_asimetrica(expo, paso=0.10):
 
 # --------------------------------------------------------------- lote ----
 def evaluar(sintetico=False):
-    px, rf = _cargar(sintetico)
+    px = _cargar(sintetico)
     if px is None:
         return None
     dia = px.pct_change()
-    men = px.resample("ME").last()
+    men = es.mensual(px)
     ret = men.pct_change().dropna(how="all")
     if "SPY" not in ret.columns or len(ret) < 80:
         return None
     spy = ret["SPY"]
-    rf_fb = bool(getattr(rf, "attrs", {}).get("fallback", False))
+    rf, rf_fb = es.rf_mensual(ret.index, sintetico)
+
+    def _fila(nombre, razon, color, est, rival, rival_txt, _semilla=None):
+        return es.comparar(nombre, razon, color, est, rival, rival_txt, rf)
 
     vol_spy = {t: _estimador_vol(dia["SPY"], t) for t in ("rv21", "rv63", "ewma", "semi")}
 
@@ -262,7 +216,7 @@ def evaluar(sintetico=False):
 
     # 2 · L100: sin apalancar, vs S&P
     l100 = _estrategia(spy, expo_de(vol_spy["rv21"], hi=1.0), rf)
-    b = _fila("2 · L100 — sin apalancamiento (tope 1,0×)",
+    b = _fila("2 · L100 — volatilidad objetivo sin apalancamiento",
               ("Diagnóstico: ¿el mérito de V1 está en apalancarse en calma o en reducirse en "
                "tormenta? Predicción previa: la caída máxima mejora igual y el retorno baja. "
                "Si se cumple, el valor del método es defensivo, no ofensivo."),
@@ -270,15 +224,12 @@ def evaluar(sintetico=False):
     if b: bloques.append(b)
     seed += 1
 
-    # 3-4 · L150 / L200 vs V1f
+    # 3 · L150 vs V1f (la 4, L200, está anulada: es V1f comparada consigo misma)
     for tope, nombre, razon in (
         (1.5, "3 · L150 — tope 1,5×",
          "Moreira & Muir (2017): la gestión de volatilidad mejora el Sharpe, y el apalancamiento "
          "moderado es la única vía para convertirlo en retorno. La celda con más probabilidad "
          "a priori del lote."),
-        (2.0, "4 · L200 — tope 2,0× (= V1f; mide el efecto del tope frente a 1,5×)",
-         "Sensibilidad al tope de apalancamiento, declarada de antemano: no se elige el mejor "
-         "tope a posteriori."),
     ):
         est = _estrategia(spy, expo_de(vol_spy["rv21"], hi=tope), rf)
         b = _fila(nombre, razon, "#e8b23a", est, ref.reindex(est.index).dropna(), "V1f", seed)
@@ -286,9 +237,9 @@ def evaluar(sintetico=False):
         seed += 1
 
     # 5 · TF: filtro de tendencia de 10 meses
-    ma10 = men["SPY"].rolling(10).mean().shift(1)
-    dentro = (men["SPY"].shift(1) > ma10).astype(float)
-    e_tf = (expo_de(vol_spy["rv21"]) * dentro.reindex(expo_de(vol_spy["rv21"]).index)).fillna(0)
+    x = (men["SPY"] - men["SPY"].rolling(10).mean()).shift(1)
+    dentro = es.senal(x > 0, x)                       # NaN hasta que existe la media
+    e_tf = expo_de(vol_spy["rv21"]).reindex(dentro.index) * dentro
     tf = _estrategia(spy, e_tf, rf)
     b = _fila("5 · TF — volatilidad objetivo + media de 10 meses",
               ("La volatilidad predice la MAGNITUD del riesgo; la media de 10 meses, el RÉGIMEN. "
@@ -339,13 +290,13 @@ def evaluar(sintetico=False):
     # 9-10 · Targeting sobre carteras diversificadas
     for cols_pesos, nombre, bench_nombre, razon in (
         ({"SPY": 0.50, "GLD": 0.25, "TLT": 0.25},
-         "9 · VDEF — volatilidad objetivo sobre mezcla defensiva 50/25/25",
+         "9 · VDEF — volatilidad objetivo (10%) sobre mezcla defensiva 50/25/25",
          "mezcla 50/25/25 sin gestionar",
          "Una base diversificada tiene volatilidad más estable que el índice puro: el estimador "
          "acierta más y el escalado comete menos error. Se compara contra la MISMA mezcla sin "
          "gestionar: el efecto medido es solo el del targeting."),
         ({"SPY": 0.60, "TLT": 0.40},
-         "10 · V64 — volatilidad objetivo sobre cartera 60/40",
+         "10 · V64 — volatilidad objetivo (10%) sobre cartera 60/40",
          "60/40 sin gestionar",
          "Mismo razonamiento sobre la cartera clásica 60/40. Si el targeting añade valor sobre "
          "bases distintas, el mecanismo es general y no un accidente del S&P."),
@@ -378,8 +329,8 @@ def evaluar(sintetico=False):
         seed += 1
 
     # 13-14 · Sensibilidad del objetivo
-    for tgt, nombre in ((0.10, "13 · T10 — objetivo 10% anual"),
-                        (0.15, "14 · T15 — objetivo 15% anual")):
+    for tgt, nombre in ((0.10, "13 · T10 — volatilidad objetivo al 10% en vez del 12%"),
+                        (0.15, "14 · T15 — volatilidad objetivo al 15% en vez del 12%")):
         est = _estrategia(spy, expo_de(vol_spy["rv21"], target=tgt), rf)
         b = _fila(nombre,
                   "Sensibilidad al parámetro del objetivo, declarada como tal ANTES de correr: "
@@ -400,7 +351,7 @@ def evaluar(sintetico=False):
         v_perm = pd.Series(rng.permutation(v.values), index=v.index)
         est_c = _estrategia(spy, expo_de(v_perm, hi=1.5), rf)
         dfc = pd.DataFrame({"e": est_c, "b": ref}).dropna()
-        rc = _boot((dfc["e"].values - dfc["b"].values) * 100, seed=999)
+        rc = es.boot_media((dfc["e"].values - dfc["b"].values) * 100)
         if rc:
             ctrl_txt = (f"<br><b>Control negativo:</b> la misma tubería de L150 con la señal de "
                         f"volatilidad permutada al azar da un exceso de {rc['m']:+.3f}% mensual "
@@ -409,21 +360,8 @@ def evaluar(sintetico=False):
     except Exception:
         ctrl_txt = ""
 
-    pvals = [b["puntos"][0]["p"] for b in bloques]
-    mask = figuras._bh(pvals, q=0.10)
-    for b, ok in zip(bloques, mask):
-        p = b["puntos"][0]
-        p["sig_cruda"] = bool(p["ic_lo"] > 0 or p["ic_hi"] < 0)
-        p["sig_fdr"] = bool(ok)
-    n_fdr = int(np.sum(mask))
-
-    detalle = "".join(
-        f"<div class='vf-row'><span class='dot' style='background:{b['color']}'></span>"
-        f"<b>{b['nombre']}</b></div><div class='ch-sub' style='margin:4px 0 12px 18px'>"
-        f"{b['razon']}<br><i>{b['extra']}</i></div>" for b in bloques)
-    for b in bloques:
-        b["tipo"] = b["nombre"]
-        b["nombre"] = f"{b['nombre']} · {b['n_eventos']} meses"
+    n, favor, contra = es.cerrar_lote(bloques)
+    detalle = es.detalle(bloques)
 
     aviso_rf = ("" if not rf_fb else
                 "<br><b>Aviso:</b> no se pudo descargar el T-bill (^IRX); se usó un tipo corto "
@@ -433,11 +371,12 @@ def evaluar(sintetico=False):
     return {
         "id": "vol_lote2",
         "etiqueta": "Lote V2 · Explotar la volatilidad objetivo",
-        "tipo": f"{len(bloques)} de {N_CELDAS_DECLARADAS} celdas declaradas · FDR conjunto · neto de costes y financiación",
+        "tipo": f"{len(bloques)} de {N_CELDAS_DECLARADAS} celdas declaradas (la 4, anulada) · FDR conjunto · neto de costes y financiación",
         "modelo": "volobj",
         "figuras_panel": True,
         "intro": (
-            "V1 fue lo único que sobrevivió a ~70 pruebas. Este lote no busca edges nuevos: "
+            "Cuando se diseñó este lote, V1 parecía lo único que sobrevivía a ~70 pruebas; con la medición "
+            "corregida en enero de 2027, tampoco V1 demuestra batir a la bolsa. El lote no busca ideas nuevas: "
             "estira V1 para ver si puede dar más <b>rentabilidad</b>, no solo menos riesgo. El "
             "benchmark ya no es el mercado: es V1 corregido con coste de financiación real "
             "(el V1 original se apalancaba gratis hasta 2,0× — ese fallo se corrige aquí y se "
@@ -447,13 +386,11 @@ def evaluar(sintetico=False):
             "(el mérito es defensivo); ASIM y VOV mejorarán caída como mucho; el resto, "
             "robustez sin ganador." + detalle),
         "figuras": bloques,
-        "n_celdas": len(pvals),
-        "n_fdr": n_fdr,
-        "nota_fdr": (f"Corrección conjunta sobre {len(pvals)} celdas (Benjamini-Hochberg, FDR 10%): "
-                     f"{n_fdr} sobreviven. <b>Contexto:</b> con este lote el laboratorio supera las "
-                     f"~85 pruebas acumuladas. A ese volumen, un brillo aislado es sospechoso por "
-                     f"defecto: la vara para creerse algo nuevo sube con cada prueba."),
-        "nota": (ctrl_txt + aviso_rf +
+        "n_celdas": n,
+        "n_fdr": favor + contra,
+        "n_favor": favor,
+        "nota_fdr": es.texto_fdr(n, favor, contra),
+        "nota": (es.NOTA_METRICAS + ctrl_txt + aviso_rf +
                  "<br>Ninguna celda predice dirección. Todo el lote explota un solo hecho ya "
                  "demostrado: la volatilidad es predecible. La pregunta es si eso puede pagar "
                  "más que el mercado, o solo doler menos. No es recomendación de inversión."),

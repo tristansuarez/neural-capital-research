@@ -16,66 +16,84 @@
   <div class="wrap">
     <header style="padding:26px 0 4px; border:none">
       <h1 class="model-title">Metodolog&iacute;a</h1>
-      <p class="tagline">C&oacute;mo funciona el rigor del laboratorio, los modelos uno a uno, los motores del oro y la plata, y por qu&eacute; casi ning&uacute;n sistema funciona.</p>
+      <p class="tagline">C&oacute;mo leer los resultados, c&oacute;mo se separan del azar y qu&eacute; errores hemos corregido.</p>
     </header>
 
     <section class="explain" id="explainer">
 
-
-    <h2 class="sreveal" id="como-se-lee">Cómo se lee el laboratorio</h2>
+    <h2 class="sreveal" id="como-se-lee">Cómo se lee</h2>
+    <details class="sreveal">
+      <summary>Qué significa «demostrado» <span class="chev">▶</span></summary>
+      <div class="body">Que el azar explica mal el resultado <b>después de descontar cuántas cosas hemos probado</b>. Cada lote de pruebas pasa la corrección de Benjamini-Hochberg con una tasa de falsos hallazgos del 10%: de lo que se da por bueno, como mucho uno de cada diez debería ser falso. En <a href="resumen.html">Qué queda en pie</a> se exige además superar la misma corrección sobre todas las pruebas del laboratorio a la vez. Lo que no está demostrado puede ser cierto; simplemente, estos datos no bastan para saberlo.</div>
+    </details>
+    <details class="sreveal">
+      <summary>El p-valor y el intervalo <span class="chev">▶</span></summary>
+      <div class="body">El p-valor es la probabilidad de ver un resultado así de extremo, hacia cualquier lado, si no hubiera ningún efecto. El intervalo al 90% es el rango de valores compatibles con los datos: si cruza el cero, el azar basta como explicación. En este laboratorio ningún p-valor vale cero: con 4.000 remuestreos, lo más que se puede afirmar es 0,0005.</div>
+    </details>
+    <details class="sreveal">
+      <summary>Las tres pruebas de una estrategia <span class="chev">▶</span></summary>
+      <div class="body">Una estrategia puede ser mejor que su rival de tres maneras, y se prueban por separado: que <b>rinda más</b>, que <b>pague mejor el riesgo</b> (Sharpe) o que <b>caiga menos</b> (caída máxima). Muchas solo prometen lo tercero, y juzgarlas por la rentabilidad sería injusto; darlas por buenas porque «se ve» que caen menos, también. Las caídas grandes son dos o tres en veinte años, y eso es muy poca muestra.</div>
+    </details>
     <details class="sreveal">
       <summary>Qué es el Sharpe <span class="chev">▶</span></summary>
-      <div class="body">Mide la rentabilidad por unidad de riesgo asumido. Un número alto no basta: una estrategia muy rentable pero muy volátil puede tener peor Sharpe que una modesta y estable. Como guía, por encima de 1 es bueno y por encima de 2 es excelente (y sospechoso si no está muy bien validado). Es la métrica central porque pone a todos los modelos en la misma vara.</div>
+      <div class="body">La rentabilidad por encima del tipo sin riesgo, dividida por su volatilidad: cuánto se cobra por cada unidad de sobresalto. La bolsa estadounidense ronda 0,6 en los últimos veinte años. El dinero que una estrategia deja fuera del mercado cobra ese mismo tipo sin riesgo, y el que pide prestado lo paga con medio punto de recargo.</div>
     </details>
     <details class="sreveal">
-      <summary>El veredicto: ¿distinguible del azar? <span class="chev">▶</span></summary>
-      <div class="body">El p-valor es la probabilidad de obtener un resultado así de bueno <b>por puro azar</b>. Lo calculamos remuestreando los rendimientos por bloques (bootstrap) miles de veces, respetando su autocorrelación. Si el intervalo de confianza al 90% <b>no cruza el cero</b>, el resultado es distinguible del azar; si lo cruza, no lo es, por bonito que parezca el número. Casi ningún sitio de "señales" hace esto, y es justo lo que separa un experimento honesto del humo.</div>
+      <summary>El rival de cada uno <span class="chev">▶</span></summary>
+      <div class="body">Nadie compite contra cero, sino contra la alternativa fácil. Para una estrategia de bolsa es comprar el S&amp;P 500 y no tocarlo; para una selección de mineras, el ETF que compra todo el sector; para una variante de la volatilidad objetivo, la volatilidad objetivo sin variantes.</div>
     </details>
     <details class="sreveal">
-      <summary>Fuera de muestra (walk-forward) <span class="chev">▶</span></summary>
-      <div class="body">El modelo se evalúa solo sobre datos que <b>no ha visto</b>: se entrena con el pasado y se prueba con el futuro inmediato, avanzando en el tiempo y re-entrenándose cada mes. Es lo único que evita el autoengaño de un backtest que ya conoce el final de la película. Todas las métricas aquí son fuera de muestra y netas de comisiones.</div>
+      <summary>Fuera de muestra <span class="chev">▶</span></summary>
+      <div class="body">Cada decisión usa solo lo que se sabía ese día. Los modelos que aprenden se entrenan con el pasado y se prueban con el periodo siguiente, avanzando en el tiempo. Una batería de pruebas automáticas comprueba que tapar el futuro no cambia ninguna señal del pasado.</div>
     </details>
     <details class="sreveal">
-      <summary>El benchmark: contra qué competimos <span class="chev">▶</span></summary>
-      <div class="body">Un modelo no compite contra cero, compite contra la alternativa fácil. Para un activo suelto, esa alternativa es comprarlo y no tocarlo (comprar y mantener). Para una estrategia neutral al mercado, como el par oro-plata, el listón es que su Sharpe sea distinguible de cero. Si un modelo no bate a su benchmark, no aporta nada aunque gane dinero: ese dinero ya lo daba el mercado gratis.</div>
-    </details>
-    <details class="sreveal">
-      <summary>Por qué la dirección del precio es casi impredecible <span class="chev">▶</span></summary>
-      <div class="body">La dirección del precio de mañana es, a efectos prácticos, casi un lanzamiento de moneda. No es magia: si hubiera una forma fácil de saber que algo va a subir, todo el mundo compraría ya hoy y el precio subiría ahora, agotando la oportunidad. Por eso el laboratorio no intenta "adivinar el precio", sino buscar los pocos rincones donde queda algo de estructura: la <b>relación entre activos</b>, la <b>volatilidad</b> y el <b>régimen de riesgo</b>.</div>
+      <summary>Los registros en vivo <span class="chev">▶</span></summary>
+      <div class="body">La única prueba que no se puede trucar: escribir la decisión antes de conocer el resultado. Las carteras y las mineras se registran a primeros de mes; KONCORDE, cada día. Todo queda en archivos públicos que no se retocan. Se valoran comprando al primer cierre posterior al registro, con dividendos y costes. Hasta los 24 meses no se calcula ningún p-valor de las carteras ni de las mineras, porque no significaría nada.</div>
     </details>
 
+    <h2 class="sreveal" id="como-se-mide">Cómo se mide el azar</h2>
     <details class="sreveal">
-      <summary>La ventaja según el horizonte <span class="chev">▶</span></summary>
-      <div class="body">Una ventaja rara vez es un sí o un no: es una curva que cambia con el plazo. Por eso cada modelo —donde tiene sentido— incluye un bloque de <b>ventaja vs horizonte</b>: medimos lo que aporta a 1 día, 1 semana, 1 mes, etc., con su intervalo de confianza. Donde la barra deja de tocar el cero, ahí sobrevive la ventaja; donde lo abraza, es indistinguible del azar. Significa cosas distintas en cada modelo —exceso de retorno en el par y en KONCORDE, mejora de la previsión en el GARCH— pero la lectura es la misma. En los benchmarks de comprar y mantener no aplica: no hay señal ni entrada condicional, solo estar siempre dentro.</div>
+      <summary>Bloques de meses <span class="chev">▶</span></summary>
+      <div class="body">Para saber cuánto podría haber cambiado un resultado por suerte se rehace la historia miles de veces barajando trozos de varios meses seguidos. Por trozos y no mes a mes, porque los meses malos vienen juntos y separarlos haría parecer que el riesgo es menor.</div>
+    </details>
+    <details class="sreveal">
+      <summary>Rotación, para las señales <span class="chev">▶</span></summary>
+      <div class="body">Si treinta acciones dan la misma señal el mismo día, no son treinta pruebas: son casi una. Para no engañarse, se desplazan <b>todas las señales a la vez</b> por el calendario y se mira si en su sitio real rinden más que en los demás. En mercados simulados sin ninguna señal, el método anterior encontraba «hallazgos» el 22% de las veces cuando prometía un 10%; este, entre el 10% y el 14%.</div>
+    </details>
+    <details class="sreveal">
+      <summary>Controles negativos <span class="chev">▶</span></summary>
+      <div class="body">En los lotes grandes se baraja al azar la propia señal y se vuelve a medir. Tiene que salir «nada». Si saliera algo, el que estaría roto es el método.</div>
     </details>
 
-    <h2 class="sreveal" id="los-modelos">Los modelos, uno a uno</h2>
+    <h2 class="sreveal" id="los-modelos">Los modelos</h2>
     <details class="sreveal">
-      <summary>Par oro-plata (cointegración) · el modelo estrella <span class="chev">▶</span></summary>
-      <div class="body">El que tiene la ventaja más defendible. Oro y plata comparten casi todos sus motores (tipos reales, dólar, aversión al riesgo, demanda monetaria), así que el ratio entre sus precios tiende a oscilar alrededor de una media en lugar de irse a cualquier sitio. Cuando el ratio se estira mucho (test de cointegración de Engle-Granger, reversión de Ornstein-Uhlenbeck), apostamos a que vuelve: comprar el metal barato y vender el caro. <b>No es una predicción de hacia dónde va el oro</b>, es una apuesta a que la relación entre los dos se normaliza. Riesgo: la cointegración puede romperse si cambia el régimen, p. ej. un shock industrial que solo afecte a la plata.</div>
-    </details>
-
-    <details class="sreveal">
-      <summary>Par platino-paladio (cointegración) <span class="chev">▶</span></summary>
-      <div class="body">El mismo motor de reversión a la media, sobre los dos metales del grupo del platino. Su relación tiene una base económica fuerte y distinta a la del oro-plata: ambos van en los catalizadores de los coches y son <b>sustituibles</b> entre sí, así que cuando uno se encarece la industria migra al otro, atando sus precios. Es una hipótesis genuina, no una validación: el test de cointegración decide si opera o se queda fuera, igual que el oro-plata. Riesgo propio: el giro hacia el coche eléctrico (que no lleva catalizador) puede debilitar esa relación con el tiempo.</div>
+      <summary>GARCH: prever la volatilidad <span class="chev">▶</span></summary>
+      <div class="body">Los días movidos vienen seguidos de días movidos. Un GARCH aprovecha eso para anticipar <b>cuánto</b> se moverá un activo, nunca hacia dónde. Es el resultado más sólido del laboratorio: en los cinco metales su error es menor que el de suponer que todo seguirá como el último mes, y la ventaja crece con el plazo.</div>
     </details>
     <details class="sreveal">
-      <summary>Oro (comprar y mantener) <span class="chev">▶</span></summary>
-      <div class="body">El oro como referencia. No genera flujo de caja: ni dividendos ni cupones. Su precio lo mandan sobre todo los <b>tipos de interés reales</b> (lo que rinde un bono por encima de la inflación): si suben, tener oro "cuesta" más en coste de oportunidad y tiende a caer; si bajan o se vuelven negativos, el oro brilla. Es el motivo de que sea refugio en crisis pero un activo plano en épocas de tipos altos.</div>
+      <summary>Volatilidad objetivo <span class="chev">▶</span></summary>
+      <div class="body">Tener menos bolsa cuando la volatilidad sube y más cuando baja. En la muestra cae bastante menos que el índice con una rentabilidad parecida, pero la mejora del Sharpe no está demostrada. La versión sin apalancamiento sí demuestra caer menos.</div>
     </details>
     <details class="sreveal">
-      <summary>Plata (comprar y mantener) <span class="chev">▶</span></summary>
-      <div class="body">Se parece al oro pero con esteroides: su caída máxima y su volatilidad casi doblan las del oro. La razón es que la plata es <b>mitad refugio, mitad metal industrial</b> (paneles solares, electrónica), así que sufre tanto los vaivenes financieros como los del ciclo económico. Más recorrido al alza, pero también sustos mucho mayores.</div>
+      <summary>Selección de mineras <span class="chev">▶</span></summary>
+      <div class="body">Un filtro de salud financiera (poca deuda y caja positiva) y, entre las que lo pasan, las más baratas. No se puede probar hacia atrás sin trampa, porque las que quebraron ya no cotizan: solo se mide en vivo, contra el ETF del sector.</div>
     </details>
     <details class="sreveal">
-      <summary>KONCORDE (S&P 500) <span class="chev">▶</span></summary>
-      <div class="body">Indicador técnico de volumen (familia Blai5) que intenta distinguir cuándo entran las "manos fuertes" (dinero institucional) frente a las "débiles", combinando RSI, MFI, estocástico, Bollinger y los índices de volumen NVI/PVI, con un filtro de régimen alcista de Fosback. Lo operamos <b>como dicta el propio indicador</b>: <b>compra</b> cuando el "marrón" cruza su media al alza (con el régimen del mercado alcista) y <b>vende</b> cuando el marrón cruza su media a la baja. Lo medimos <b>en vivo</b> (forward-test), no con un backtest histórico, porque backtestear los componentes actuales del S&P 500 metería sesgo de supervivencia. Aviso honesto: el propio Fosback advirtió que el análisis fino del volumen por valor es de lo menos fiable; aquí está precisamente para comprobarlo con datos limpios.</div>
+      <summary>KONCORDE (S&amp;P 500) <span class="chev">▶</span></summary>
+      <div class="body">Indicador de volumen (familia Blai5) que intenta distinguir la entrada de las «manos fuertes», con el filtro de régimen de Fosback. Compra cuando el marrón cruza su media al alza y vende cuando la cruza a la baja. Se mide en vivo repartiendo cada día el dinero entre las señales abiertas.</div>
     </details>
     <details class="sreveal">
-      <summary>GARCH de volatilidad <span class="chev">▶</span></summary>
-      <div class="body">La dirección es casi impredecible, pero la <b>volatilidad</b> (el tamaño de los movimientos) no: los días movidos se agrupan con los movidos y los tranquilos con los tranquilos. Eso es lo que captura un modelo GARCH, y le valió el Nobel a Robert Engle. No te dice si el oro sube o baja, sino si vienen días de sustos. Aquí preve la volatilidad del oro a un día y se mide, fuera de muestra, si esa previsión bate a un baseline ingenuo (la volatilidad de los últimos días). Es el contraste honesto del laboratorio: en dirección no hay ventaja, pero en volatilidad <b>sí</b> hay estructura que aprovechar para gestionar riesgo.</div>
+      <summary>Figuras técnicas <span class="chev">▶</span></summary>
+      <div class="body">Reglas fijas que reconocen rupturas, dobles techos, líneas de tendencia y compresiones. Una figura solo cuenta cuando su último pivote ya está confirmado, varias velas después: dibujarla antes es mirar al futuro. Ninguna demuestra ventaja; las rupturas de resistencia, de hecho, tendieron a salir al revés.</div>
     </details>
-
+    <details class="sreveal">
+      <summary>Pares (oro-plata, platino-paladio, sectores) <span class="chev">▶</span></summary>
+      <div class="body">Dos activos que comparten motores deberían mantener una relación estable, y cuando se separan, volver. El modelo solo opera si un test confirma que la relación existe. En nuestros datos, ni los metales ni los sectores dan una reversión que supere el azar.</div>
+    </details>
+    <details class="sreveal">
+      <summary>Machine learning <span class="chev">▶</span></summary>
+      <div class="body">Un modelo de árboles que ordena acciones, con una única configuración fijada de antemano y entrenamiento que avanza en el tiempo. Su capacidad para ordenar no supera el mínimo que se fijó como útil.</div>
+    </details>
     <h2 class="sreveal" id="motores">Los motores del oro y la plata</h2>
     <details class="sreveal">
       <summary>Tipos de interés reales · el motor nº 1 <span class="chev">▶</span></summary>
@@ -98,25 +116,36 @@
       <div class="body">Lo que separa a la plata del oro es su pata industrial: más de la mitad de la demanda de plata es para fabricar cosas (sobre todo paneles fotovoltaicos, además de electrónica y contactos). Eso la ata al ciclo económico y a temas como la transición energética, y explica por qué amplifica los movimientos del oro y por qué el ratio oro/plata se mueve.</div>
     </details>
 
-    <h2 class="sreveal" id="fallos">Por qué casi ningún sistema funciona</h2>
+
+    <h2 class="sreveal" id="fallos">Por qué casi nada funciona</h2>
     <details class="sreveal">
       <summary>La eficiencia de los mercados <span class="chev">▶</span></summary>
-      <div class="body">La hipótesis del mercado eficiente dice que el precio ya incorpora la información conocida, así que ganar de forma sistemática con información pública es muy difícil. No es perfecta (existen anomalías), pero como punto de partida es brutalmente útil: te obliga a <b>demostrar</b> que tu ventaja es real en vez de darla por hecha. Casi todo lo que parece ventaja es ruido con suerte.</div>
+      <div class="body">El precio ya incorpora la información conocida, así que ganar de forma sistemática con información pública es muy difícil. No es una ley perfecta, pero obliga a <b>demostrar</b> que una ventaja es real en vez de darla por hecha.</div>
     </details>
     <details class="sreveal">
       <summary>El sesgo de supervivencia <span class="chev">▶</span></summary>
-      <div class="body">El error más común de los backtests bonitos. Si pruebas una estrategia sobre las empresas que <b>hoy</b> están en el índice, eliges a posteriori a las que sobrevivieron; las que quebraron o salieron ni aparecen. Eso infla los resultados artificialmente. Por eso el KONCORDE aquí se mide en vivo, no hacia atrás.</div>
+      <div class="body">Probar una estrategia sobre las empresas que <b>hoy</b> están en el índice es elegir a las que sobrevivieron. Comprar caídas parece entonces un gran negocio, porque las que cayeron y no volvieron no están en la lista. Los resultados que lo sufren van marcados con una etiqueta y se listan aparte.</div>
     </details>
     <details class="sreveal">
-      <summary>El sobreajuste (overfitting) <span class="chev">▶</span></summary>
-      <div class="body">Si pruebas suficientes variantes de un modelo, alguna encajará de maravilla en el pasado por pura casualidad, como una llave que solo abre una cerradura concreta. Eso es sobreajuste, y se desvanece en cuanto llegan datos nuevos. La defensa es el walk-forward y mantener los modelos simples y con lógica detrás, no buscar el que mejor "queda" en el gráfico.</div>
-    </details>
-    <details class="sreveal">
-      <summary>El problema de las pruebas múltiples <span class="chev">▶</span></summary>
-      <div class="body">Relacionado: si lanzas 40 estrategias, por azar unas dos darán un p-valor del 5% aunque ninguna sirva. Es el mismo motivo por el que, si haces suficientes análisis, aparecen "correlaciones" absurdas. Lo serio es corregir por el número de pruebas (Sharpe deflactado, reality checks) antes de creerse un resultado. Aquí preferimos pocos modelos con fundamento a muchos a ver cuál suena.</div>
+      <summary>El sobreajuste <span class="chev">▶</span></summary>
+      <div class="body">Si se prueban suficientes variantes, alguna encaja de maravilla en el pasado por casualidad. La defensa es fijar las hipótesis y sus parámetros antes de mirar, contarlas todas y publicar también las que fallan.</div>
     </details>
 
-  
+    <h2 class="sreveal" id="errores">Errores corregidos</h2>
+    <details class="sreveal" id="errores-2027">
+      <summary>Enero de 2027: revisión completa <span class="chev">▶</span></summary>
+      <div class="body">Se revisó todo el código y la estadística. Lo que estaba mal:
+        <ul>
+          <li><b>Estadística.</b> Siete módulos remuestreaban meses sueltos aunque aquí se decía que eran bloques, y los estudios de señales contaban como independientes las que ocurrían el mismo día. Con el método correcto, las figuras diarias pasan de 10 hallazgos a 2, las de una hora de 8 a 0, y las mensuales de 5 a 0.</li>
+          <li><b>Sharpe.</b> No descontaba el tipo sin riesgo, y el efectivo rendía cero. Las dos cosas distorsionaban la comparación entre estrategias con más y menos bolsa.</li>
+          <li><b>Mirar al futuro.</b> Las figuras se contaban antes de que su último pivote estuviera confirmado, y la compresión elegía el punto de partida sabiendo si acabaría rompiendo.</li>
+          <li><b>GARCH.</b> La correlación de 0,93 entre previsión y realidad comparaba la previsión con los 21 días ya pasados. Contra los 21 siguientes es mucho menor. La mejora del error no estaba afectada.</li>
+          <li><b>Carteras en vivo.</b> La 60/40 se valoraba como si fuera 100% bolsa.</li>
+          <li><b>Mineras en vivo.</b> Solo contaban las que repetían al mes siguiente, así que tres salidas no aparecían. Publicábamos que la selección iba por delante de GDX; en realidad iba por detrás. Además, las cuentas en rands de HMY y DRD se leían como dólares.</li>
+          <li><b>KONCORDE en vivo.</b> Un fallo al guardar hizo que durante seis meses la página mostrara cero señales y que nunca se avisara de una salida. El registro se reconstruyó con los mensajes fechados del canal.</li>
+        </ul></div>
+    </details>
+
     </section>
 
     <footer><div>Laboratorio experimental &middot; contenido educativo &middot; no es recomendaci&oacute;n de inversi&oacute;n.</div></footer>
