@@ -134,3 +134,42 @@ def cargar_sinteticos(n: int = 3000, seed: int = 1) -> pd.DataFrame:
     df = pd.DataFrame({"oro": np.exp(log_oro), "plata": np.exp(log_plata)},
                       index=fechas)
     return df
+
+
+def descargar_ohlcv(tickers, desde, lote=40, **kw):
+    """{ticker: DataFrame OHLCV ajustado} en descargas por lotes: una petición por cada 40 valores en
+    vez de una por valor. Los que fallan en el lote se reintentan una vez de uno en uno."""
+    import time
+    import yfinance as yf
+    tickers, out = list(dict.fromkeys(tickers)), {}
+
+    def guarda(tk, d):
+        if d is None or getattr(d, "empty", True):
+            return
+        if isinstance(d.columns, pd.MultiIndex):
+            d = d.copy()
+            d.columns = d.columns.get_level_values(0)
+        d = d.dropna(subset=["Open", "High", "Low", "Close"])
+        if len(d):
+            out[tk] = d
+
+    for j in range(0, len(tickers), lote):
+        trozo = tickers[j:j + lote]
+        try:
+            df = yf.download(trozo, start=desde, auto_adjust=True, progress=False,
+                             group_by="ticker", threads=True, **kw)
+        except Exception:
+            df = None
+        for tk in trozo:
+            try:
+                guarda(tk, df[tk])
+            except Exception:
+                pass
+        time.sleep(1)
+    faltan = [t for t in tickers if t not in out]
+    for tk in faltan[:60]:                 # si falta medio universo, el problema es Yahoo: no insistir
+        try:
+            guarda(tk, yf.download(tk, start=desde, auto_adjust=True, progress=False, **kw))
+        except Exception:
+            pass
+    return out

@@ -1,120 +1,63 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-senal_ventas.py — Avisos de VENTA del KONCORDE
-==============================================
-Para cada posición abierta del forward-test (una señal de COMPRA registrada en
-`senales_log.csv` que aún no se ha vendido), comprueba si el indicador acaba de
-dar señal de VENTA en la última sesión: el "marrón" cruza su media a la baja, la
-regla simétrica a la compra. Si la da, avisa al canal de Telegram y lo apunta en
-`ventas_log.csv` para no repetir el aviso.
+senal_ventas.py — Avisos de SALIDA del KONCORDE
+===============================================
+Para cada compra registrada en senales_log.csv busca la primera sesión posterior en que
+el «marrón» cruza su media a la baja: es la señal de venta, simétrica a la de compra. La
+apunta en ventas_log.csv y avisa al canal de las que se han producido en la ÚLTIMA sesión.
 
-Reutiliza el cálculo del indicador y el envío a Telegram del escáner de compras.
+Se revisa toda la historia desde la compra, no solo el último día: antes, si una ejecución
+fallaba o llegaba tarde, esa posición no se cerraba nunca.
 
-Uso:
-    python senal_ventas.py            # solo detecta e imprime
-    python senal_ventas.py --telegram # además publica el aviso en el canal
-
+Uso:  python senal_ventas.py            (ensayo: imprime)
+      python senal_ventas.py --telegram (publica)
 NO es asesoramiento financiero.
 """
 from __future__ import annotations
 import argparse
-import csv
-import os
 from datetime import datetime, timedelta
 
-import pandas as pd
-import escaner_senales_telegram as esc   # reutiliza koncorde() y enviar_telegram()
+import avisos
+import koncorde_forward as kf
 
-BUYS  = "senales_log.csv"
 SELLS = "ventas_log.csv"
-
-
-def posiciones_abiertas():
-    """Compras registradas que todavía no figuran como vendidas."""
-    if not os.path.exists(BUYS):
-        return []
-    buys, vistas = [], set()
-    for f in csv.DictReader(open(BUYS, encoding="utf-8")):
-        clave = (f.get("ticker"), f.get("fecha"))
-        if not all(clave) or clave in vistas:
-            continue
-        vistas.add(clave)
-        buys.append({"ticker": f["ticker"], "fecha": f["fecha"], "precio": f.get("precio")})
-    vendidas = set()
-    if os.path.exists(SELLS):
-        for f in csv.DictReader(open(SELLS, encoding="utf-8")):
-            vendidas.add((f.get("ticker"), f.get("fecha_compra")))
-    return [b for b in buys if (b["ticker"], b["fecha"]) not in vendidas]
-
-
-def venta_en_ultima_sesion(ticker, fecha_compra):
-    """Devuelve (precio_cierre, fecha) si la ÚLTIMA sesión es señal de venta
-    (marrón cruza su media a la baja) y es posterior a la compra. Si no, None."""
-    import yfinance as yf
-    desde = (datetime.strptime(fecha_compra, "%Y-%m-%d") - timedelta(days=420)).strftime("%Y-%m-%d")
-    try:
-        df = yf.download(ticker, start=desde, auto_adjust=True, progress=False)
-        if isinstance(df.columns, pd.MultiIndex):
-            df.columns = df.columns.get_level_values(0)
-    except Exception:
-        return None
-    if df is None or len(df) < 30:
-        return None
-    k = esc.koncorde(df)
-    if k.index[-1] <= pd.Timestamp(fecha_compra):
-        return None
-    try:
-        m, med = k["marron"], k["media"]
-        if m.iloc[-1] < med.iloc[-1] and m.iloc[-2] >= med.iloc[-2]:
-            return float(k["Close"].iloc[-1]), k.index[-1].strftime("%Y-%m-%d")
-    except Exception:
-        pass
-    return None
-
-
-def registrar_venta(ticker, fecha_compra, fecha_venta, precio):
-    nuevo = not os.path.exists(SELLS)
-    with open(SELLS, "a", newline="", encoding="utf-8") as f:
-        w = csv.writer(f)
-        if nuevo:
-            w.writerow(["ticker", "fecha_compra", "fecha_venta", "precio_venta", "registrado"])
-        w.writerow([ticker, fecha_compra, fecha_venta, f"{precio:.4f}",
-                    datetime.now().strftime("%Y-%m-%d %H:%M")])
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--telegram", action="store_true", help="publicar el aviso en el canal")
     args = ap.parse_args()
+    avisos.REAL = args.telegram
 
-    abiertas = posiciones_abiertas()
+    vendidas = {(r["ticker"], r["fecha_compra"]) for r in avisos.leer(SELLS)}
+    abiertas = [s for s in kf.leer_senales() if (s["ticker"], s["fecha"]) not in vendidas]
     print(f"Posiciones abiertas a revisar: {len(abiertas)}")
-
-    ventas = []
-    for p in abiertas:
-        r = venta_en_ultima_sesion(p["ticker"], p["fecha"])
-        if r:
-            precio, fventa = r
-            registrar_venta(p["ticker"], p["fecha"], fventa, precio)
-            ventas.append({"ticker": p["ticker"], "fecha": fventa, "precio": precio})
-            print(f"  VENTA {p['ticker']} (compra {p['fecha']}) -> {fventa} @ {precio:.2f}")
-
-    if not ventas:
-        print("Sin señales de venta hoy.")
+    if not abiertas:
         return
-
-    lineas = "\n".join(f"🔴 VENDER {v['ticker']} — cierre {v['precio']:.2f}" for v in ventas)
-    cuerpo = ("🔻 Señales de VENTA KONCORDE\n"
-              "El indicador (marrón) ha cruzado su media a la baja en estas posiciones, "
-              "que es su señal de salida:\n\n"
-              f"{lineas}\n\n"
-              "ℹ️ Cierra la operación que se abrió con la señal de compra.\n"
-              "⚠️ Contenido educativo. No es recomendación de inversión.")
-    print("\n" + cuerpo)
-    if args.telegram:
-        ok, detalle = esc.enviar_telegram(cuerpo)
-        print(f"Telegram: {'OK' if ok else 'ERROR'} ({detalle})")
+    import data
+    desde = (datetime.strptime(min(s["fecha"] for s in abiertas), "%Y-%m-%d") - timedelta(days=420)).strftime("%Y-%m-%d")
+    datos = data.descargar_ohlcv([s["ticker"] for s in abiertas] + ["SPY"], desde)
+    indice = datos.pop("SPY", None)
+    if indice is None:
+        raise SystemExit("Sin datos del índice: no se revisan las salidas.")
+    ops, _ = kf.operar(abiertas, datos, indice)
+    cerradas = [o for o in ops if o.get("fecha_venta")]
+    avisos.anexar(SELLS, ["ticker", "fecha_compra", "fecha_venta", "precio_venta", "registrado"],
+                  [[o["ticker"], o["fecha"], o["fecha_venta"], f"{o['precio_venta']:.4f}", avisos.ahora()] for o in cerradas])
+    sesion = indice.index[-1].strftime("%Y-%m-%d")
+    hoy = sorted((o for o in cerradas if o["fecha_venta"] == sesion), key=lambda o: -o["retorno"])
+    print(f"Salidas registradas: {len(cerradas)} · de la última sesión ({sesion}): {len(hoy)}")
+    if not hoy:
+        return
+    lineas = [f"🔻 SALIDAS KONCORDE · sesión del {avisos.fecha_es(sesion)}",
+              "El indicador ha girado a la baja en estas posiciones del registro. Entre paréntesis, el S&P 500 "
+              "en el mismo periodo.", ""]
+    lineas += [f"{'🟢' if o['retorno'] > o['indice'] else '🔴'} {o['ticker']} · {avisos.num(o['precio_venta'], 2, False)} $ · "
+               f"{avisos.num(o['retorno'])}% desde la compra del {avisos.fecha_es(o['fecha'])[:5]} ({avisos.num(o['indice'])}%)"
+               for o in hoy]
+    lineas += ["", "🟢 mejor que el índice · 🔴 peor que el índice"]
+    avisos.publicar("\n".join(lineas), args.telegram)
 
 
 if __name__ == "__main__":

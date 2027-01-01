@@ -23,38 +23,22 @@ NO es asesoramiento financiero.
 """
 from __future__ import annotations
 import argparse
-import csv
-import datetime as dt
-import json
-import os
-
 import numpy as np
 import pandas as pd
 import yfinance as yf
 
-import escaner_senales_telegram as esc
+import avisos
 import estadistica as es
 
 LOG_AVISOS = "senal_mineras_log.csv"
 LOG_FORWARD = "forward_mineras.csv"
-WEB = "https://tristansuarez.github.io/neural-capital-research/lab.html?id=forward_mineras"
-
-PIE = ("—\n📊 Registro público y verificable: " + WEB +
-       "\n⚠️ Operaciones ficticias de un laboratorio. NO es recomendación de inversión.")
-
-
-def _experimento(ident):
-    """Experimento publicado en la web (para citar sus cifras vigentes), o {}."""
-    try:
-        with open("resultados.json", encoding="utf-8") as fh:
-            return next((e for e in json.load(fh)["experimentos"] if e.get("id") == ident), {})
-    except Exception:
-        return {}
+PIE = (f"📊 Registro público: {avisos.WEB}/lab.html?id=forward_mineras\n"
+       "⚠️ Operaciones ficticias de un laboratorio. No es recomendación de inversión.")
 
 
 def _medido(codigo):
     """Frase con lo que el backtest dice HOY de una celda del lote de mineras."""
-    f = next((f for f in _experimento("mineras_macro").get("figuras", [])
+    f = next((f for f in avisos.experimento("mineras_macro").get("figuras", [])
               if str(f.get("nombre", "")).startswith(codigo)), None)
     c = (f or {}).get("comp")
     if not c:
@@ -68,34 +52,15 @@ def _medido(codigo):
 
 # ------------------------------------------------------------- avisos ----
 def _ya_avisado():
-    vistos = set()
-    if os.path.exists(LOG_AVISOS):
-        with open(LOG_AVISOS, encoding="utf-8") as fh:
-            for r in csv.DictReader(fh):
-                vistos.add(r.get("clave"))
-    return vistos
-
-
-def _apuntar(claves):
-    nuevo = not os.path.exists(LOG_AVISOS)
-    with open(LOG_AVISOS, "a", newline="", encoding="utf-8") as fh:
-        w = csv.writer(fh)
-        if nuevo:
-            w.writerow(["clave", "registrado"])
-        ts = dt.datetime.now(dt.timezone.utc).isoformat()
-        for c in claves:
-            w.writerow([c, ts])
+    return {r.get("clave") for r in avisos.leer(LOG_AVISOS)}
 
 
 # ----------------------------------------------------- altas y bajas ----
 def _seleccion_por_mes():
     """{mes: {ticker: fila}} del registro forward."""
-    if not os.path.exists(LOG_FORWARD):
-        return {}
     out = {}
-    with open(LOG_FORWARD, encoding="utf-8") as fh:
-        for r in csv.DictReader(fh):
-            out.setdefault(r["mes"], {})[r["ticker"]] = r
+    for r in avisos.leer(LOG_FORWARD):
+        out.setdefault(r["mes"], {})[r["ticker"]] = r
     return out
 
 
@@ -116,7 +81,7 @@ def avisos_seleccion(vistos):
             lineas.append(f"🟡 Registro inaugural {ultimo} — selección inicial del filtro:")
             for tk, r in sorted(ahora.items()):
                 nota = f" · {r['notas']}" if r.get("notas") else ""
-                lineas.append(f"   • {tk} ({r['tipo']}) a {r['precio']} $ · {r['metrica_orden']}{nota}")
+                lineas.append(f"   • {tk} ({r['tipo']}) a {avisos.num(float(r['precio']), 2, False)} $ · {r['metrica_orden']}{nota}")
             claves.append(clave)
         return lineas, claves
 
@@ -129,17 +94,17 @@ def avisos_seleccion(vistos):
         r = ahora[tk]
         nota = f" · noticias: {r['notas']}" if r.get("notas") else ""
         lineas.append(f"🟢 ALTA {tk} ({r['tipo']}) — entra en la selección de {ultimo} "
-                      f"a {r['precio']} $ · {r['metrica_orden']}{nota}")
+                      f"a {avisos.num(float(r['precio']), 2, False)} $ · {r['metrica_orden']}{nota}")
         claves.append(clave)
     for tk in bajas:
         clave = f"baja:{tk}:{ultimo}"
         if clave in vistos:
             continue
         r = previo[tk]
-        motivo = _experimento("forward_mineras").get("descartadas", {}).get(tk)
+        motivo = avisos.experimento("forward_mineras").get("descartadas", {}).get(tk)
         desde = min(m for m in meses if tk in sel[m] and all(tk in sel[x] for x in meses if m <= x < ultimo))
         lineas.append(f"🔴 BAJA {tk} — sale de la selección en {ultimo} "
-                      f"(estaba desde {desde}; último registro, {r['precio']} $)."
+                      f"(estaba desde {desde}; último registro, {avisos.num(float(r['precio']), 2, False)} $)."
                       + (f" Motivo: {motivo}." if motivo else ""))
         claves.append(clave)
     if not altas and not bajas:
@@ -217,23 +182,10 @@ def main(enviar=False, sintetico=False):
     if not lineas:
         print("Sin avisos nuevos.")
         return
-    cabecera = "⛏️ MINERAS · Neural Capital Research\n"
-    cuerpo = cabecera + "\n".join(lineas)
-    if enviar:
-        ok_alguno = False
-        for trozo in esc.trocear_con_pie(cuerpo, PIE):
-            ok, msg = esc.enviar_telegram(trozo)
-            ok_alguno = ok_alguno or ok
-            if not ok:
-                print("Telegram:", msg)
-        if not ok_alguno:
-            raise SystemExit("No se envió nada: no se apunta la deduplicación (se reintentará).")
-        _apuntar(claves)
-        print(f"Enviados {len(lineas)} aviso(s); {len(claves)} clave(s) apuntadas.")
-    else:
-        print("--- ENSAYO (no se envía; usa --enviar) ---")
-        print(cuerpo)
-        print(PIE)
+    avisos.REAL = enviar
+    avisos.publicar("⛏️ MINERAS\n" + "\n".join(lineas), enviar, PIE)
+    ts = avisos.ahora()
+    avisos.anexar(LOG_AVISOS, ["clave", "registrado"], [[c, ts] for c in claves])
 
 
 if __name__ == "__main__":

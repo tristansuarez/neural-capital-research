@@ -386,10 +386,11 @@ def evaluar_ml(sintetico=False):
         "etiqueta": "Machine learning (walk-forward)",
         "tipo": f"Gradient boosting · {px.shape[1]} valores · {len(ml)} periodos no solapados · neto de costes",
         "modelo": "ml",
+        "curva_nombre": "Machine learning",
+        "alerta": "supervivencia" if grave else None,
         "color": "#b48ad6",
         "headline": {"valor": round(m_ex, 2),
-                     "etiqueta": ("Exceso por periodo vs comprar y mantener"
-                                  + (" — NO FIABLE: sesgo de supervivencia" if grave else "")),
+                     "etiqueta": "Exceso por periodo de 21 días frente a comprar y mantener el mismo universo",
                      "sufijo": "%", "decimales": 2},
         "significancia": {"p_valor": p_ex, "ic90": ic_ex,
                           "etiqueta": "exceso sobre comprar y mantener (%/periodo)"},

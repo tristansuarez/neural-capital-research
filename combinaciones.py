@@ -8,7 +8,7 @@ Dos frentes, ambos con corrección conjunta por multiple-testing:
      insuficiente. Aquí se usa toda la historia conjunta que dan las fuentes
      gratuitas (el futuro del oro, desde 2000) y varias ventanas de meses, con FDR.
 
-  B) COMBINACIONES DEFENSIVAS. Lo único que ha aportado en todo el laboratorio es
+  B) COMBINACIONES DEFENSIVAS. Lo que más ha reducido las caídas en el laboratorio es
      la gestión de riesgo (cartera permanente, rotación defensiva, momentum de
      serie temporal). Aquí se combinan entre sí para ver si se suman o se estorban.
 
@@ -205,8 +205,8 @@ def evaluar_combinaciones(sintetico=False):
         "modelo": "combi",
         "figuras_panel": True,
         "intro": ("Dos frentes: la estacionalidad del oro con toda la historia disponible (la prueba "
-                  "que le faltaba), y combinaciones de lo único que ha aportado en el laboratorio "
-                  "—diversificación y rotación defensiva—. «Ventaja» positiva = bate a comprar y "
+                  "que le faltaba), y combinaciones de lo que más ha reducido las caídas —diversificación y "
+                  "rotación defensiva—. «Ventaja» positiva = bate a comprar y "
                   "mantener." + detalle),
         "figuras": bloques,
         "n_celdas": n,

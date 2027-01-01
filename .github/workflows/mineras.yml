@@ -2,44 +2,31 @@ name: Bot de mineras (Telegram)
 
 on:
   workflow_dispatch:
-  schedule:
-    - cron: '30 21 * * 1-5'   # 21:30 UTC, tras el cierre de EE.UU., días laborables
+  workflow_run:                 # va detrás del laboratorio, que es quien registra la selección del mes
+    workflows: [ 'Laboratorio de modelos' ]
+    types: [ completed ]
+    branches: [ main ]
 
 permissions:
   contents: write
 
+concurrency:
+  group: bot-mineras
+
 jobs:
   avisar:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     env:
       TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
       TELEGRAM_CHANNEL: ${{ secrets.TELEGRAM_CHANNEL }}
     steps:
-      - name: Descargar repositorio
-        uses: actions/checkout@v4
-
-      - name: Preparar Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-
-      - name: Instalar dependencias
-        run: pip install -r requirements.txt
-
+      - uses: actions/checkout@v5
+        with: { ref: main }
+      - uses: actions/setup-python@v6
+        with: { python-version: '3.12', cache: pip }
+      - run: pip install -q -r requirements.txt
       - name: Avisos de mineras a Telegram
-        continue-on-error: true
         run: python senal_mineras.py --enviar
-
-      - name: Guardar deduplicación
-        run: |
-          git config user.name  "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add senal_mineras_log.csv || true
-          git commit -m "Deduplicación de avisos de mineras" || { echo "Sin cambios"; exit 0; }
-          for i in 1 2 3; do
-            git fetch origin main
-            git merge -X ours --no-edit origin/main || true
-            git push && exit 0
-            sleep 5
-          done
-          echo "No se pudo publicar el log"; exit 1
+      - name: Guardar lo avisado
+        run: bash .github/publica.sh "Avisos de mineras enviados" senal_mineras_log.csv

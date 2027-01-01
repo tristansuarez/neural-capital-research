@@ -70,3 +70,46 @@ def test_mes_en_curso_fuera():
     hoy = pd.Timestamp.today().normalize()
     px = pd.DataFrame({"a": 1.0}, index=pd.bdate_range(hoy - pd.Timedelta(days=200), hoy))
     assert es.mensual(px).index[-1].to_period("M") < hoy.to_period("M")
+
+
+def _mercado_comun(semilla, T=900, K=12):
+    """Valores con un factor común y señales que saltan a la vez, sin ninguna ventaja real."""
+    rng = np.random.default_rng(semilla)
+    r = 0.009 * rng.normal(size=(T, 1)) + 0.009 * rng.normal(size=(T, K))
+    px = 100 * np.exp(np.cumsum(r, axis=0))
+    dias = rng.random(T) < 0.03
+    ev = (dias[:, None] & (rng.random((T, K)) < 0.6)).astype(float)
+    return px, ev
+
+
+def test_rotacion_no_inventa_hallazgos():
+    """Con señales simultáneas y ventanas solapadas, los falsos positivos se quedan cerca del 10%."""
+    h, falsos = 21, 0
+    for s in range(150):
+        px, ev = _mercado_comun(s)
+        fut = np.full(px.shape, np.nan)
+        fut[:-h] = px[h:] / px[:-h] - 1
+        fut -= np.nanmean(fut, axis=0)
+        falsos += es.rotacion(ev, fut * 100, solape=h)["p"] < 0.10
+    assert falsos / 150 < 0.20
+
+
+def test_rotacion_encuentra_lo_que_hay():
+    px, ev = _mercado_comun(3)
+    fut = np.random.default_rng(4).normal(0, 1, px.shape) + 1.0 * ev
+    r = es.rotacion(ev, fut, solape=1)
+    assert r["p"] < 0.01 and r["m"] > 0.6
+
+
+def test_cerrar_lote_cuenta_las_tres_pruebas():
+    idx = pd.date_range("2005-01-31", periods=200, freq="ME")
+    rng = np.random.default_rng(5)
+    b = pd.Series(rng.normal(0.006, 0.045, 200), idx)
+    rf = pd.Series(0.002, idx)
+    mitad = es.comparar("mitad", "", "#fff", 0.5 * b + 0.5 * rf, b, "bolsa", rf)
+    igual = es.comparar("igual", "", "#fff", b + rng.normal(0, 1e-4, 200), b, "bolsa", rf)
+    n, favor, contra = es.cerrar_lote([mitad, igual])
+    assert n == 6
+    assert mitad["comp"]["ddd_fdr"] and mitad["comp"]["ddd"] > 0      # media bolsa cae menos
+    assert abs(mitad["comp"]["dsh"]) < 0.02                           # y paga el riesgo igual
+    assert not igual["comp"]["dsh_fdr"]

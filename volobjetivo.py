@@ -177,10 +177,9 @@ def evaluar(sintetico=False):
         "tipo": f"{len(bloques)} hipótesis nuevas · FDR conjunto · neto de costes",
         "modelo": "volobj",
         "figuras_panel": True,
-        "intro": ("Tres hipótesis que no se habían probado en este laboratorio, cada una con su razón "
-                  "económica escrita antes de medir. La primera aplica el único edge demostrado aquí "
-                  "(el GARCH predice volatilidad); la segunda usa un mecanismo distinto al que ya "
-                  "falló; la tercera mide por qué los métodos dejan de funcionar." + detalle),
+        "intro": ("Dos estrategias y un diagnóstico, cada uno con su razón económica escrita antes de medir. La "
+                  "primera aprovecha que la volatilidad sí se puede prever; la segunda sigue flujos macro "
+                  "lentos; el diagnóstico (al final) mira si un factor pierde fuerza al hacerse popular." + detalle),
         "figuras": bloques,
         "n_celdas": n,
         "n_fdr": favor + contra,

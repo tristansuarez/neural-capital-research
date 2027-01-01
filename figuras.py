@@ -394,10 +394,9 @@ def backtest_figuras(sintetico=False, n_tickers=60, anos=10, intradia=False, men
         "n_celdas": n_celdas,
         "n_fdr": favor + contra,
         "n_favor": favor,
-        "nota_fdr": (f"Se han evaluado {n_celdas} combinaciones figura×horizonte. Tras corregir por "
-                     f"multiple-testing (Benjamini-Hochberg, FDR 10%), <b>{favor}</b> sobreviven a favor "
-                     f"de la figura y <b>{contra}</b> en su contra. La columna «cruda» marca lo que parece "
-                     f"significativo sin corregir; la diferencia es la trampa del data mining."),
+        "nota_fdr": (f"Se han evaluado {n_celdas} combinaciones figura×horizonte. Corrigiendo "
+                     f"por haber hecho tantas (Benjamini-Hochberg, FDR 10%), <b>{favor}</b> quedan a favor "
+                     f"de la figura y <b>{contra}</b> en su contra."),
         "nota": ("Estudio de eventos histórico con reglas reproducibles. Una figura solo cuenta cuando su "
                  "último pivote ya está confirmado (cinco velas después): antes no era operable. La "
                  "significancia se mide con una prueba de rotación —todas las señales se desplazan juntas "

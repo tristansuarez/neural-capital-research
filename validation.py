@@ -129,6 +129,7 @@ def evaluate(df: pd.DataFrame, model, train_window: int, refit_every: int,
 
     def pct(x): return f"{x*100:.1f}%"
     return {
+        "dias_activos": round(float((W.abs().sum(axis=1) > 1e-9).mean()), 4),
         "modelo": model.name,
         "descripcion": model.description,
         "headline": {"valor": m["sharpe"], "etiqueta": "Sharpe sobre el tipo sin riesgo (anualizado, fuera de muestra)",

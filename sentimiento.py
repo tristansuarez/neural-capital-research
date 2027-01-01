@@ -223,7 +223,7 @@ def backtest_sentimiento(sintetico=False):
         for h, (c, pp, _nn) in cont.items():
             partes.append(f"a {etiq.get(h, str(h))}: correlación {c:+.2f} (p={pp})")
         nobs = list(cont.values())[0][2]
-        cont_txt = (f" || Prueba continua (todos los días, {nobs} obs, mucha más potencia que los "
+        cont_txt = (f"<br>Prueba continua (todos los días, {nobs} obs, mucha más potencia que los "
                     f"eventos): ¿predice el nivel del VIX el retorno futuro? " + "; ".join(partes)
                     + ". Correlación positiva = la hipótesis contraria se cumple.")
 
@@ -268,10 +268,9 @@ def backtest_sentimiento(sintetico=False):
         "n_celdas": n_celdas,
         "n_fdr": favor + contra,
         "n_favor": favor,
-        "nota_fdr": (f"Se evalúan {n_celdas} combinaciones señal×horizonte. Tras corregir por "
-                     f"multiple-testing (Benjamini-Hochberg, FDR 10%), <b>{favor}</b> sobreviven a favor y "
-                     f"<b>{contra}</b> en contra. La columna «Tras FDR» es la única que cuenta; la «cruda» "
-                     f"es la trampa." + cont_txt),
+        "nota_fdr": (f"Se evalúan {n_celdas} combinaciones señal×horizonte. Corrigiendo por haber "
+                     f"hecho tantas (Benjamini-Hochberg, FDR 10%), <b>{favor}</b> quedan a favor y "
+                     f"<b>{contra}</b> en contra." + cont_txt),
         "nota": ("Es UNA hipótesis con fundamento (opinión contraria, Fosback), no una búsqueda a "
                  "ciegas. Aceptamos el veredicto sea cual sea. Ojo: aunque el efecto exista, suele ser "
                  "débil y comerse los costes. No es recomendación de inversión." + rob_txt),
@@ -289,12 +288,13 @@ def estado_actual(sintetico=False):
     hi = float(v.rolling(W).quantile(Q_ALTO).iloc[-1])
     lo = float(v.rolling(W).quantile(Q_BAJO).iloc[-1])
     actual = float(v.iloc[-1])
+    fecha = v.index[-1].strftime("%Y-%m-%d")
     pct = float((v.iloc[-W:] < actual).mean() * 100)
     if actual > hi:
-        return {"senal": "miedo", "vix": round(actual, 1), "percentil": round(pct),
+        return {"senal": "miedo", "fecha": fecha, "vix": round(actual, 1), "percentil": round(pct),
                 "lectura": "miedo extremo → sesgo contrario al alza"}
     if actual < lo:
-        return {"senal": "euforia", "vix": round(actual, 1), "percentil": round(pct),
+        return {"senal": "euforia", "fecha": fecha, "vix": round(actual, 1), "percentil": round(pct),
                 "lectura": "euforia extrema → sesgo contrario a la baja"}
-    return {"senal": None, "vix": round(actual, 1), "percentil": round(pct),
+    return {"senal": None, "fecha": fecha, "vix": round(actual, 1), "percentil": round(pct),
             "lectura": "sentimiento en zona normal"}

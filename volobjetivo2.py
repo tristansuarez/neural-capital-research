@@ -1,5 +1,5 @@
 """
-volobjetivo2.py — Lote V2: explotar el único método superviviente.
+volobjetivo2.py — Lote V2: explotar la volatilidad objetivo.     
 ==================================================================
 V1 (volatilidad objetivo) fue lo único que sobrevivió a ~70 pruebas. Este lote
 NO busca edges nuevos: estira V1 para ver si puede dar MÁS RENTABILIDAD, no solo
@@ -216,7 +216,7 @@ def evaluar(sintetico=False):
 
     # 2 · L100: sin apalancar, vs S&P
     l100 = _estrategia(spy, expo_de(vol_spy["rv21"], hi=1.0), rf)
-    b = _fila("2 · L100 — sin apalancamiento (tope 1,0×)",
+    b = _fila("2 · L100 — volatilidad objetivo sin apalancamiento",
               ("Diagnóstico: ¿el mérito de V1 está en apalancarse en calma o en reducirse en "
                "tormenta? Predicción previa: la caída máxima mejora igual y el retorno baja. "
                "Si se cumple, el valor del método es defensivo, no ofensivo."),
@@ -329,8 +329,8 @@ def evaluar(sintetico=False):
         seed += 1
 
     # 13-14 · Sensibilidad del objetivo
-    for tgt, nombre in ((0.10, "13 · T10 — objetivo 10% anual"),
-                        (0.15, "14 · T15 — objetivo 15% anual")):
+    for tgt, nombre in ((0.10, "13 · T10 — volatilidad objetivo al 10% en vez del 12%"),
+                        (0.15, "14 · T15 — volatilidad objetivo al 15% en vez del 12%")):
         est = _estrategia(spy, expo_de(vol_spy["rv21"], target=tgt), rf)
         b = _fila(nombre,
                   "Sensibilidad al parámetro del objetivo, declarada como tal ANTES de correr: "
@@ -375,7 +375,8 @@ def evaluar(sintetico=False):
         "modelo": "volobj",
         "figuras_panel": True,
         "intro": (
-            "V1 fue lo único que sobrevivió a ~70 pruebas. Este lote no busca edges nuevos: "
+            "Cuando se diseñó este lote, V1 parecía lo único que sobrevivía a ~70 pruebas; con la medición "
+            "corregida en enero de 2027, tampoco V1 demuestra batir a la bolsa. El lote no busca ideas nuevas: "
             "estira V1 para ver si puede dar más <b>rentabilidad</b>, no solo menos riesgo. El "
             "benchmark ya no es el mercado: es V1 corregido con coste de financiación real "
             "(el V1 original se apalancaba gratis hasta 2,0× — ese fallo se corrige aquí y se "

@@ -143,6 +143,8 @@ def evaluar_vol_implicita(cfg, sintetico=False):
         "etiqueta": f"Volatilidad implícita · {cfg['nombre']}",
         "tipo": f"GARCH vs implícita ({cfg['indice']}) · forward-test en papel · sin opciones",
         "modelo": "vol_implicita",
+        "nombre_prueba": f"Decidir con el GARCH si vender o comprar volatilidad ({cfg['nombre']})",
+        "curva_nombre": "Según el GARCH",
         "color": cfg["color"],
         "headline": {"valor": round(m_mj, 2),
                      "etiqueta": "Mejora del GARCH sobre «vender vol siempre»",

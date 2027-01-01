@@ -277,7 +277,7 @@ def evaluar(sintetico=False):
         b = _fila("8 · COMBO-V — cartera de primas con volatilidad objetivo (tope 1,5×)",
                   ("La celda central del lote: cobrar varias primas Y gestionar el único riesgo "
                    "predecible. Es la única construcción con derecho a priori a más rentabilidad "
-                   "con Sharpe igual o mejor. Benchmark: V1f, el superviviente del lote V2."),
+                   "con Sharpe igual o mejor. Benchmark: V1f, la volatilidad objetivo del lote V2."),
                   "#5fb7c4", combo_v, v1f.reindex(combo_v.index).dropna(), "V1f", seed)
         if b: bloques.append(b)
         seed += 1

@@ -229,7 +229,6 @@ def evaluar_forward(sintetico=False):
     datos, bench, errores = _fundamentales(sintetico)
     total = 6 if sintetico else len(_universo())
     hoy = dt.date.today()
-    mes = hoy.strftime("%Y-%m")
     cobertura = len(datos) / max(1, total)
     completo = cobertura >= COBERTURA_MINIMA and "GDX" in bench
     seniors, juniors, rech = _filtrar(datos)

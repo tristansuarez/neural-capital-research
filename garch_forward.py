@@ -208,6 +208,7 @@ def evaluar_garch(sintetico=False, activo="oro"):
         "curva": curva,
         "curva2": {"nombre": "Volatilidad que hubo después (21 días)", "datos": curva2},
         "curva_color": color,
+        "curva_nombre": "Volatilidad prevista",
         "curva_unidad": "%",
         "curva_base": round(float(np.nanmean(vr)), 1),
         "curva_titulo": f"Volatilidad {ARTICULO[activo]}: prevista vs realizada",

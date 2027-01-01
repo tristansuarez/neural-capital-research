@@ -1,6 +1,6 @@
 """
-cartera.py — Construcción de cartera: lo único que ha aportado en el laboratorio.
-================================================================================
+cartera.py — Construcción de cartera: repartir en vez de predecir.
+=================================================================
 Cuatro hipótesis, ninguna predice nada. Todas se comparan contra el S&P 500 y
 contra la cartera equiponderada simple, con coste y FDR conjunto.
 
@@ -127,7 +127,6 @@ def evaluar_cartera(sintetico=False):
     if "SPY" not in ret.columns or len(ret) < 80:
         return None
     spy = ret["SPY"]
-    disp = [c for c in UNIVERSO if c in ret.columns]
     rf, _r = es.rf_mensual(ret.index, sintetico)
     bloques, extras = [], []
 
@@ -215,8 +214,8 @@ def evaluar_cartera(sintetico=False):
         "modelo": "cartera",
         "figuras_panel": True,
         "intro": ("Cuatro formas de construir cartera. Ninguna predice nada: solo reparten y "
-                  "rebalancean. Es la única familia que ha aportado valor en este laboratorio, así "
-                  "que se prueba a fondo. Mira el Sharpe y la caída, no solo el exceso." + detalle),
+                  "rebalancean. Lo que se espera de ellas es menos riesgo, no más rentabilidad: mira el "
+                  "Sharpe y la caída." + detalle),
         "figuras": bloques,
         "n_celdas": n,
         "n_fdr": favor + contra,
