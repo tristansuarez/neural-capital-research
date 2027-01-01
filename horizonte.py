@@ -14,27 +14,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-
-def _boot_media(x, n_boot=2000, bloque=10, seed=13):
-    """Bootstrap por bloques de la media de x; devuelve (media, [ic_lo, ic_hi], p_valor)."""
-    x = np.asarray(x, dtype=float)
-    x = x[np.isfinite(x)]
-    n = len(x)
-    if n < max(2 * bloque, 30):
-        m = float(np.mean(x)) if n else 0.0
-        return m, [m, m], 1.0
-    rng = np.random.default_rng(seed)
-    nb = int(np.ceil(n / bloque))
-    medias = np.empty(n_boot)
-    base = np.arange(bloque)
-    for i in range(n_boot):
-        starts = rng.integers(0, n, size=nb)
-        idx = (starts[:, None] + base[None, :]).ravel() % n
-        medias[i] = x[idx].mean()
-    lo, hi = np.percentile(medias, [5, 95])
-    m = float(np.mean(x))
-    p = float(np.mean(medias <= 0)) if m > 0 else float(np.mean(medias >= 0))
-    return m, [float(lo), float(hi)], float(p)
+import estadistica as es
 
 
 # ======================= PAR ORO-PLATA (reversión) ======================= #
@@ -54,26 +34,24 @@ def horizonte_par(panel, a="oro", b="plata", titulo_par="par", z_entry=1.5, lb=2
     beta = cov / var                                   # ratio de cobertura rodante (sin lookahead)
     spread = lo - beta * lp
     z = (spread - spread.rolling(lb).mean()) / spread.rolling(lb).std()
-    s, zz = spread.values, z.values
-    n = len(s)
+    la, lb_, bt, zz = lo.values, lp.values, beta.values, z.values
+    n = len(zz)
 
-    eventos, last = [], -10 ** 9
+    ev, last = np.zeros(n), -10 ** 9
     for t in range(lb, n):
         if np.isfinite(zz[t]) and abs(zz[t]) >= z_entry and (t - last) >= gap:
-            eventos.append(t); last = t
+            ev[t] = -np.sign(zz[t]); last = t          # apuesta a que el spread vuelve
 
     puntos = []
     for h in HZ_PAR:
-        pnl = []
-        for t in eventos:
-            if t + h < n and np.isfinite(s[t]) and np.isfinite(s[t + h]):
-                # reversión: apostamos a que el spread vuelve hacia su media
-                pnl.append(-np.sign(zz[t]) * (s[t + h] - s[t]) * 100.0)
-        if len(pnl) < 20:
-            continue
-        m, ic, _ = _boot_media(pnl, bloque=max(5, h // 5))
-        puntos.append({"h": h, "etiqueta": LAB_PAR[h], "valor": round(m, 2),
-                       "ic_lo": round(ic[0], 2), "ic_hi": round(ic[1], 2), "n": len(pnl)})
+        # P&L de lo que de verdad se abre en t: dos patas con la beta CONGELADA en la entrada, por
+        # unidad de capital bruto. (Antes se restaban spreads calculados con betas distintas.)
+        fut = np.full(n, np.nan)
+        b0 = bt[:-h]
+        fut[:-h] = ((la[h:] - la[:-h]) - b0 * (lb_[h:] - lb_[:-h])) / (1.0 + np.abs(b0)) * 100.0
+        r = es.rotacion(ev[lb:], fut[lb:], solape=h, min_eventos=20)
+        if r and r["ic"][0] is not None:
+            puntos.append({"h": h, **es.punto(LAB_PAR[h], r)})
     if not puntos:
         return None
     return {
@@ -116,8 +94,7 @@ def horizonte_koncorde(sintetico=False, n_tickers=40, anos=8):
     except Exception:
         regimen = None
 
-    acc = {h: [] for h in HZ_KON}
-    tickers_usados = []
+    est = es.EstudioEventos(HZ_KON, min_eventos=50)
     for tk in tickers:
         try:
             df = yf.download(tk, start=inicio, auto_adjust=True, progress=False)
@@ -133,7 +110,7 @@ def horizonte_koncorde(sintetico=False, n_tickers=40, anos=8):
         azul, verde = k["azul"].values, k["verde"].values
         fechas = k.index
         m = len(c)
-        base = {h: np.nanmean(c[h:] / c[:-h] - 1.0) for h in HZ_KON}
+        señales = []
         for i in range(1, m):
             if not (np.isfinite(marron[i]) and np.isfinite(media[i])):
                 continue
@@ -146,19 +123,14 @@ def horizonte_koncorde(sintetico=False, n_tickers=40, anos=8):
                         continue
                 except Exception:
                     pass
-            for h in HZ_KON:
-                if i + h < m:
-                    acc[h].append((c[i + h] / c[i] - 1.0 - base[h]) * 100.0)
-        tickers_usados.append(tk)
+            señales.append((i, +1))
+        est.añade(tk, es.dias_ordinales(fechas), c, {"compra": señales})
+    tickers_usados = list(est.datos)
     usados = len(tickers_usados)
 
-    puntos = []
-    for h in HZ_KON:
-        if len(acc[h]) < 50:
-            continue
-        mm, ic, _ = _boot_media(acc[h], bloque=max(5, h // 5))
-        puntos.append({"h": h, "etiqueta": LAB_KON[h], "valor": round(mm, 2),
-                       "ic_lo": round(ic[0], 2), "ic_hi": round(ic[1], 2), "n": len(acc[h])})
+    res = est.mide()
+    puntos = [{"h": h, **es.punto(LAB_KON[h], res[("compra", h)])} for h in HZ_KON
+              if res.get(("compra", h)) and res[("compra", h)]["ic"][0] is not None]
     if not puntos:
         return None
     return {
@@ -169,7 +141,10 @@ def horizonte_koncorde(sintetico=False, n_tickers=40, anos=8):
         "unidad": "%",
         "puntos": puntos,
         "tickers": sorted(tickers_usados),
-        "nota": ("Es un estudio de eventos histórico, distinto del forward-test en vivo de más "
-                 "arriba. Confirma a Fosback: las señales de volumen a corto sobre acciones "
-                 "individuales no producen exceso de retorno fiable; el intervalo abraza el cero."),
+        "nota": (("Es un estudio de eventos histórico, distinto del forward-test en vivo de más arriba. ")
+                 + ("El intervalo abraza el cero en todos los plazos: confirma a Fosback, las señales de "
+                    "volumen a corto sobre acciones individuales no dan exceso fiable."
+                    if all(p["ic_lo"] <= 0 <= p["ic_hi"] for p in puntos) else
+                    "Algún plazo no abraza el cero; ojo, son varias pruebas a la vez y esta vista no "
+                    "lleva corrección por multiplicidad.")),
     }

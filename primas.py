@@ -64,12 +64,11 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-import figuras
+import estadistica as es
 
 ANOS = 20
 COSTE = 0.05
 SPREAD_FIN = 0.005
-RF_FALLBACK = 0.03
 VOL_OBJETIVO = 0.12
 N_CELDAS_DECLARADAS = 9
 
@@ -79,7 +78,7 @@ INDICES = ["^BXM", "^PUT"]
 
 # ---------------------------------------------------------------- datos ----
 def _cargar(sintetico=False):
-    """(precios diarios de tickers+índices, tipo corto mensual) o (None, None)."""
+    """Precios diarios de tickers e índices CBOE, o None."""
     if sintetico:
         rng = np.random.default_rng(47)
         n = 3200
@@ -90,9 +89,7 @@ def _cargar(sintetico=False):
             beta = [1.0, 0.4, 0.2, -0.1, 0.0, 0.6, 0.5, 0.7, 0.7][i]
             eps = rng.normal(0.0001, 0.004, n)
             out[tk] = 100 * np.exp(np.cumsum(beta * base + eps))
-        px = pd.DataFrame(out, index=idx)
-        rf = pd.Series(RF_FALLBACK, index=px.resample("ME").last().index)
-        return px, rf
+        return pd.DataFrame(out, index=idx)
     import datetime as dt
     import yfinance as yf
     inicio = (dt.date.today() - dt.timedelta(days=int(ANOS * 365.25))).isoformat()
@@ -108,7 +105,7 @@ def _cargar(sintetico=False):
             except Exception:
                 continue
     except Exception:
-        return None, None
+        return None
     for tk in INDICES:   # los índices CBOE van uno a uno: fallan con más frecuencia
         try:
             s = yf.download(tk, start=inicio, auto_adjust=True,
@@ -118,63 +115,8 @@ def _cargar(sintetico=False):
         except Exception:
             continue
     if "SPY" not in out:
-        return None, None
-    px = pd.DataFrame(out).sort_index()
-    rf = None
-    try:
-        irx = yf.download("^IRX", start=inicio, auto_adjust=True,
-                          progress=False)["Close"].dropna()
-        if len(irx) > 500:
-            rf = (irx / 100.0).resample("ME").last().reindex(
-                px.resample("ME").last().index).ffill().squeeze()
-    except Exception:
-        rf = None
-    if rf is None:
-        rf = pd.Series(RF_FALLBACK, index=px.resample("ME").last().index)
-        rf.attrs["fallback"] = True
-    return px, rf
-
-
-# ----------------------------------------------------------- estadística ----
-def _boot(x, seed=97, n_boot=3000):
-    x = np.asarray(x, float); x = x[np.isfinite(x)]
-    k = len(x)
-    if k < 24:
         return None
-    rng = np.random.default_rng(seed)
-    ms = np.array([x[rng.integers(0, k, k)].mean() for _ in range(n_boot)])
-    lo, hi = np.percentile(ms, [5, 95]); m = float(np.mean(x))
-    p = float(np.mean(ms <= 0)) if m > 0 else float(np.mean(ms >= 0))
-    return {"n": k, "m": round(m, 3), "ic": [round(float(lo), 3), round(float(hi), 3)],
-            "p": round(min(1.0, 2 * p), 4)}
-
-
-def _met(r):
-    r = np.asarray(r, float); r = r[np.isfinite(r)]
-    if len(r) < 24:
-        return None
-    eq = np.cumprod(1 + r)
-    return {"cagr": round(float((eq[-1] ** (12 / len(r)) - 1) * 100), 1),
-            "dd": round(float((eq / np.maximum.accumulate(eq) - 1).min() * 100), 1),
-            "sharpe": round(float(np.mean(r) / np.std(r, ddof=1) * np.sqrt(12)), 2)}
-
-
-def _fila(nombre, razon, color, est, bh, bench_txt, seed=97):
-    df = pd.DataFrame({"e": est, "b": bh}).dropna()
-    if len(df) < 60:
-        return None
-    r = _boot((df["e"].values - df["b"].values) * 100, seed=seed)
-    if r is None:
-        return None
-    me, mb = _met(df["e"].values), _met(df["b"].values)
-    if not me or not mb:
-        return None
-    return {"nombre": nombre, "razon": razon, "color": color, "n_eventos": len(df),
-            "puntos": [{"etiqueta": f"exceso mensual vs {bench_txt}", "valor": r["m"],
-                        "ic_lo": r["ic"][0], "ic_hi": r["ic"][1], "n": r["n"], "p": r["p"]}],
-            "extra": (f"CAGR {me['cagr']}% vs {mb['cagr']}% · caída {me['dd']}% vs {mb['dd']}% · "
-                      f"<b>Sharpe {me['sharpe']} vs {mb['sharpe']}</b> (benchmark: {bench_txt})."),
-            "_sh": me["sharpe"], "_dd": me["dd"]}
+    return pd.DataFrame(out).sort_index()
 
 
 # ---------------------------------------------------------------- motor ----
@@ -184,7 +126,7 @@ def _vol_estimada(dia):
 
 def _con_gestion(ret_men, expo, rf_men, coste=COSTE, spread=SPREAD_FIN):
     expo = expo.reindex(ret_men.index)
-    rf_m = rf_men.reindex(ret_men.index).ffill() / 12.0
+    rf_m = rf_men.reindex(ret_men.index)
     apal = (expo - 1.0).clip(lower=0.0)
     camb = expo.diff().abs().fillna(0)
     return (ret_men * expo + (1.0 - expo) * rf_m
@@ -203,16 +145,19 @@ def _mezcla(ret, pesos, coste=COSTE):
 
 # --------------------------------------------------------------- lote ----
 def evaluar(sintetico=False):
-    px, rf = _cargar(sintetico)
+    px = _cargar(sintetico)
     if px is None:
         return None
     dia = px.pct_change()
-    men = px.resample("ME").last()
+    men = es.mensual(px)
     ret = men.pct_change().dropna(how="all")
     if "SPY" not in ret.columns or len(ret) < 80:
         return None
     spy = ret["SPY"]
-    rf_fb = bool(getattr(rf, "attrs", {}).get("fallback", False))
+    rf, rf_fb = es.rf_mensual(ret.index, sintetico)
+
+    def _fila(nombre, razon, color, est, rival, rival_txt, _semilla=None):
+        return es.comparar(nombre, razon, color, est, rival, rival_txt, rf)
     tiene = lambda *c: all(x in ret.columns for x in c)
 
     bloques, faltan = [], []
@@ -361,7 +306,7 @@ def evaluar(sintetico=False):
             v_perm = pd.Series(rng.permutation(v.values), index=v.index)
             est_c = _con_gestion(combo, (VOL_OBJETIVO / v_perm).clip(0.3, 1.5), rf)
             dfc = pd.DataFrame({"e": est_c, "b": combo}).dropna()
-            rc = _boot((dfc["e"].values - dfc["b"].values) * 100, seed=999)
+            rc = es.boot_media((dfc["e"].values - dfc["b"].values) * 100)
             if rc:
                 ctrl_txt = (f"<br><b>Control negativo:</b> COMBO-V con la señal de volatilidad "
                             f"permutada al azar da {rc['m']:+.3f}% mensual frente a la cartera sin "
@@ -393,21 +338,8 @@ def evaluar(sintetico=False):
     except Exception:
         diag = ""
 
-    pvals = [b["puntos"][0]["p"] for b in bloques]
-    mask = figuras._bh(pvals, q=0.10)
-    for b, ok in zip(bloques, mask):
-        p = b["puntos"][0]
-        p["sig_cruda"] = bool(p["ic_lo"] > 0 or p["ic_hi"] < 0)
-        p["sig_fdr"] = bool(ok)
-    n_fdr = int(np.sum(mask))
-
-    detalle = "".join(
-        f"<div class='vf-row'><span class='dot' style='background:{b['color']}'></span>"
-        f"<b>{b['nombre']}</b></div><div class='ch-sub' style='margin:4px 0 12px 18px'>"
-        f"{b['razon']}<br><i>{b['extra']}</i></div>" for b in bloques)
-    for b in bloques:
-        b["tipo"] = b["nombre"]
-        b["nombre"] = f"{b['nombre']} · {b['n_eventos']} meses"
+    n, favor, contra = es.cerrar_lote(bloques)
+    detalle = es.detalle(bloques)
 
     aviso = ""
     if faltan:
@@ -433,13 +365,12 @@ def evaluar(sintetico=False):
             "única construcción con derecho a priori a más rentabilidad. Benchmarks exigentes: "
             "V1f y el 60/40 estático, no solo el S&P." + detalle),
         "figuras": bloques,
-        "n_celdas": len(pvals),
-        "n_fdr": n_fdr,
-        "nota_fdr": (f"Corrección conjunta sobre {len(pvals)} celdas (Benjamini-Hochberg, FDR 10%): "
-                     f"{n_fdr} sobreviven. <b>Contexto:</b> el laboratorio supera las ~95 pruebas "
-                     f"acumuladas. Lo que brille aquí no se cree hasta pasar por el forward-test: "
-                     f"un backtest solo, a estas alturas, ya no demuestra nada."),
-        "nota": (ctrl_txt + diag + aviso +
+        "n_celdas": n,
+        "n_fdr": favor + contra,
+        "n_favor": favor,
+        "nota_fdr": es.texto_fdr(n, favor, contra) + (
+            " Lo que brille aquí no se cree hasta pasar por el forward-test."),
+        "nota": (es.NOTA_METRICAS + ctrl_txt + diag + aviso +
                  "<br>Las primas pagan por cargar con riesgos reales: el crash del vendedor de "
                  "puts, el impago del bonista, el rezago del defensivo en los rallies. Nada aquí "
                  "es dinero gratis y nada es recomendación de inversión."),

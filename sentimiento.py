@@ -20,7 +20,7 @@ import numpy as np
 import pandas as pd
 
 import data
-import figuras                       # reutilizamos _boot_media y _bh (misma estadística)
+import estadistica as es
 from implied_vol import _cargar_indice
 
 HZ = [5, 10, 21, 42, 63]
@@ -70,14 +70,13 @@ def _prueba_continua(vv, p, base, W, hz=(21, 63)):
         if len(fe) < 200:
             continue
         corr = float(np.corrcoef(rk, fe)[0, 1])
-        rng = np.random.default_rng(5); m = len(fe); bloque = h
+        rng = np.random.default_rng(5); m = len(fe); bloque = 2 * h
         nb = int(np.ceil(m / bloque)); bidx = np.arange(bloque)
         cs = np.empty(1500)
         for i in range(1500):
             idx = (rng.integers(0, m, size=nb)[:, None] + bidx[None, :]).ravel() % m
             cs[i] = np.corrcoef(rk[idx], fe[idx])[0, 1]
-        p1 = float(np.mean(cs <= 0)) if corr > 0 else float(np.mean(cs >= 0))
-        out[h] = (round(corr, 3), round(min(1.0, 2 * p1), 4), len(fe))
+        out[h] = (round(corr, 3), round(es.p_dos_colas(cs), 4), len(fe))
     return out
 
 
@@ -91,8 +90,7 @@ def _corr_boot(rk, fe, bloque, seed=5, nb=1500):
     for i in range(nb):
         idx = (rng.integers(0, m, size=k)[:, None] + bidx[None, :]).ravel() % m
         cs[i] = np.corrcoef(rk[idx], fe[idx])[0, 1]
-    p1 = float(np.mean(cs <= 0)) if corr > 0 else float(np.mean(cs >= 0))
-    return (round(corr, 3), round(min(1.0, 2 * p1), 4), len(fe))
+    return (round(corr, 3), round(es.p_dos_colas(cs), 4), len(fe))
 
 
 def robustez_sentimiento(vv, p, base, fechas, W, h=63):
@@ -114,16 +112,16 @@ def robustez_sentimiento(vv, p, base, fechas, W, h=63):
         return ("2008-08" <= ym <= "2009-06") or ("2020-02" <= ym <= "2020-06") or ("2022-01" <= ym <= "2022-10")
 
     res = {}
-    res["completo"] = _corr_boot(rk, fe, h)
+    res["completo"] = _corr_boot(rk, fe, 2 * h)
     m = np.array([not _crisis(s) for s in ff])
-    res["sin_crisis"] = _corr_boot(rk[m], fe[m], h)
+    res["sin_crisis"] = _corr_boot(rk[m], fe[m], 2 * h)
     mid = len(fe) // 2
-    res["primera"] = _corr_boot(rk[:mid], fe[:mid], h)
-    res["segunda"] = _corr_boot(rk[mid:], fe[mid:], h)
+    res["primera"] = _corr_boot(rk[:mid], fe[:mid], 2 * h)
+    res["segunda"] = _corr_boot(rk[mid:], fe[mid:], 2 * h)
     # concentración: quitar el 5% de días de más miedo
     thr = np.quantile(rk, 0.95)
     m2 = rk < thr
-    res["sin_top5"] = _corr_boot(rk[m2], fe[m2], h)
+    res["sin_top5"] = _corr_boot(rk[m2], fe[m2], 2 * h)
     # monotonicidad: retorno medio futuro por quintil del percentil de VIX
     qs = np.quantile(rk, [0.2, 0.4, 0.6, 0.8])
     tramos = [(-1, qs[0]), (qs[0], qs[1]), (qs[1], qs[2]), (qs[2], qs[3]), (qs[3], 2)]
@@ -164,11 +162,11 @@ def episodios_sentimiento(vv, p, base, fechas, W, h=63, q=0.80, gap=10):
     rng = np.random.default_rng(7); ms = np.empty(3000)
     for i in range(3000):
         ms[i] = fes[rng.integers(0, k, k)].mean()
-    lo, hi = np.percentile(ms, [5, 95]); p1 = float(np.mean(ms <= 0))
+    lo, hi = np.percentile(ms, [5, 95])
     positivos = int(np.sum(fes > 0))
     anios = Counter(e[0][:4] for e in eps)
     return {"n": k, "media": round(m, 2), "ic": [round(float(lo), 2), round(float(hi), 2)],
-            "p": round(min(1.0, 2 * p1), 4), "positivos": positivos,
+            "p": round(es.p_dos_colas(ms), 4), "positivos": positivos,
             "anios": len(anios), "por_anio": dict(sorted(anios.items()))}
 
 
@@ -188,54 +186,33 @@ def backtest_sentimiento(sintetico=False):
     lo = v.rolling(W).quantile(Q_BAJO).values
     base = {h: float(np.nanmean(p[h:] / p[:-h] - 1.0)) for h in HZ}
 
-    acc = {k: {h: [] for h in HZ} for k in SENALES}
-    n_ev = {k: 0 for k in SENALES}
+    eventos = {k: [] for k in SENALES}
     last = {k: -10 ** 9 for k in SENALES}
     vv = v.values
     for t in range(W, n):
         if not (np.isfinite(hi[t]) and np.isfinite(lo[t]) and np.isfinite(hi[t - 1])):
             continue
-        # MIEDO: el VIX entra en su decil alto
+        # MIEDO: el VIX entra en su decil alto · EUFORIA: entra en su decil bajo
         if vv[t] > hi[t] and vv[t - 1] <= hi[t - 1] and (t - last["miedo"]) >= GAP:
-            n_ev["miedo"] += 1; last["miedo"] = t
-            for h in HZ:
-                if t + h < n:
-                    acc["miedo"][h].append((+1) * (p[t + h] / p[t] - 1.0 - base[h]) * 100.0)
-        # EUFORIA: el VIX entra en su decil bajo
+            last["miedo"] = t
+            eventos["miedo"].append((t, +1))
         if vv[t] < lo[t] and vv[t - 1] >= lo[t - 1] and (t - last["euforia"]) >= GAP:
-            n_ev["euforia"] += 1; last["euforia"] = t
-            for h in HZ:
-                if t + h < n:
-                    acc["euforia"][h].append((-1) * (p[t + h] / p[t] - 1.0 - base[h]) * 100.0)
+            last["euforia"] = t
+            eventos["euforia"].append((t, -1))
 
-    celdas = []
-    for k in SENALES:
-        for h in HZ:
-            x = acc[k][h]
-            if len(x) < 15:
-                continue
-            m, ic, p1 = figuras._boot_media(x, bloque=max(10, h // 2))
-            celdas.append({"k": k, "h": h, "valor": round(m, 2), "ic_lo": round(ic[0], 2),
-                           "ic_hi": round(ic[1], 2), "n": len(x), "p": min(1.0, 2 * p1)})
-    if not celdas:
-        return None
-    mask = figuras._bh([c["p"] for c in celdas], q=0.10)
-    for c, ok in zip(celdas, mask):
-        c["sig_cruda"] = bool(c["ic_lo"] > 0 or c["ic_hi"] < 0)
-        c["sig_fdr"] = bool(ok)
-
+    # el calendario arranca cuando ya puede haber señal: las rotaciones comparan lo comparable
+    est = es.EstudioEventos(HZ, min_eventos=15)
+    est.añade("sp500", np.arange(n - W), p[W:], {k: [(t - W, d) for t, d in e] for k, e in eventos.items()})
+    res = est.mide()
     figs = []
     for k, (_d, nombre, color) in SENALES.items():
-        pts = [c for c in celdas if c["k"] == k]
-        if not pts:
-            continue
-        figs.append({"tipo": k, "nombre": nombre, "color": color, "n_eventos": n_ev[k],
-                     "puntos": [{"etiqueta": LAB[c["h"]], "valor": c["valor"], "ic_lo": c["ic_lo"],
-                                 "ic_hi": c["ic_hi"], "n": c["n"], "sig_cruda": c["sig_cruda"],
-                                 "sig_fdr": c["sig_fdr"]} for c in pts]})
+        pts = [es.punto(LAB[h], res[(k, h)]) for h in HZ if res.get((k, h))]
+        if pts:
+            figs.append({"tipo": k, "nombre": nombre, "color": color, "n_eventos": len(eventos[k]),
+                         "puntos": pts})
     if not figs:
         return None
-    n_fdr = sum(1 for c in celdas if c["sig_fdr"])
+    n_celdas, favor, contra = es.cerrar_lote(figs)
 
     # Prueba continua de más potencia (todos los días, no solo los ~45 extremos)
     cont = _prueba_continua(vv, p, base, W)
@@ -288,11 +265,13 @@ def backtest_sentimiento(sintetico=False):
                   "(decil más bajo), a corregir. «Ventaja» positiva = la hipótesis se cumple, por "
                   "encima de la tasa base del propio índice."),
         "figuras": figs,
-        "n_celdas": len(celdas),
-        "n_fdr": n_fdr,
-        "nota_fdr": (f"Se evalúan {len(celdas)} combinaciones señal×horizonte. Tras corregir por "
-                     f"multiple-testing (Benjamini-Hochberg, FDR 10%), {n_fdr} sobreviven. La columna "
-                     f"«Tras FDR» es la única que cuenta; la «cruda» es la trampa." + cont_txt),
+        "n_celdas": n_celdas,
+        "n_fdr": favor + contra,
+        "n_favor": favor,
+        "nota_fdr": (f"Se evalúan {n_celdas} combinaciones señal×horizonte. Tras corregir por "
+                     f"multiple-testing (Benjamini-Hochberg, FDR 10%), <b>{favor}</b> sobreviven a favor y "
+                     f"<b>{contra}</b> en contra. La columna «Tras FDR» es la única que cuenta; la «cruda» "
+                     f"es la trampa." + cont_txt),
         "nota": ("Es UNA hipótesis con fundamento (opinión contraria, Fosback), no una búsqueda a "
                  "ciegas. Aceptamos el veredicto sea cual sea. Ojo: aunque el efecto exista, suele ser "
                  "débil y comerse los costes. No es recomendación de inversión." + rob_txt),
