@@ -28,6 +28,16 @@ def download(t, *a, **kw):
         g = next(r for kk, r in _m.items() if json.loads(kk)[0].startswith("SPY,GLD,TLT,IEF") and json.loads(kk)[3] == 7305)
         g = g["SPY"]
         return g[g.index >= pd.Timestamp(str(kw["start"])[:10])].copy()
+    ts = j[0].split(",")
+    if j[2] == "5d":
+        a = pd.read_pickle(GRAB + "/_mineras_aj.pkl")
+        if j[0] in a.columns.get_level_values(0): return a[j[0]].dropna(how="all").tail(5).copy()
+    if isinstance(j[3], int) and j[3] < 260:          # registros en vivo: precios de las mineras desde junio
+        a = pd.read_pickle(GRAB + "/_mineras_aj.pkl")
+        hay = [t for t in ts if t in a.columns.get_level_values(0)]
+        if hay:
+            r = a[a.index >= pd.Timestamp(str(kw["start"])[:10])]
+            return r[hay].copy() if len(ts) > 1 else r[hay[0]].copy()
     if isinstance(j[3], int) and "," not in j[0]:   # mismo valor con otra profundidad: la más larga que haya
         c = [r for kk, r in _m.items() if json.loads(kk)[0] == j[0] and json.loads(kk)[1] == j[1] and json.loads(kk)[4] == j[4]]
         if c:

@@ -2,6 +2,8 @@
 # Un ticker por línea (cotización en EE.UU.). Editable: añade o quita a mano.
 # Las que fallen al descargar se reportan, no se rellenan.
 # Nota: Barrick cotiza como "B" en NYSE desde mayo de 2025 (antes "GOLD").
+# Retiradas porque ya no cotizan (compradas): MAG por Pan American Silver (2025), SAND por
+# Royal Gold (oct. 2025) y NGD por Coeur Mining (mar. 2026). Ninguna llegó a estar en el registro.
 NEM
 B
 AEM
@@ -21,8 +23,5 @@ EGO
 IAG
 EQX
 SSRM
-NGD
 OR
-SAND
-MAG
 DRD
