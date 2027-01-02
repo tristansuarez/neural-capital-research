@@ -1,0 +1,26 @@
+{
+ "demostrado": {
+  "garch_cobre|GARCH (volatilidad del cobre)": "GARCH (volatilidad del cobre)",
+  "garch_oro|GARCH (volatilidad del oro)": "GARCH (volatilidad del oro)",
+  "garch_paladio|GARCH (volatilidad del paladio)": "GARCH (volatilidad del paladio)",
+  "garch_plata|GARCH (volatilidad de la plata)": "GARCH (volatilidad de la plata)",
+  "garch_platino|GARCH (volatilidad del platino)": "GARCH (volatilidad del platino)",
+  "garch_sp500|GARCH (volatilidad del S&P 500)": "GARCH (volatilidad del S&P 500)",
+  "primas_riesgo|7 · COMBO — cartera equiponderada de primas (SPY + PUT + HYG + defensivos)": "7 · COMBO — cartera equiponderada de primas (SPY + PUT + HYG + defensivos)",
+  "vol_lote2|13 · T10 — volatilidad objetivo al 10% en vez del 12%": "13 · T10 — volatilidad objetivo al 10% en vez del 12%",
+  "vol_lote2|14 · T15 — volatilidad objetivo al 15% en vez del 12%": "14 · T15 — volatilidad objetivo al 15% en vez del 12%",
+  "vol_lote2|2 · L100 — volatilidad objetivo sin apalancamiento": "2 · L100 — volatilidad objetivo sin apalancamiento"
+ },
+ "mensual": "2027-01",
+ "pendientes": {},
+ "volatilidad": {
+  "vol_implicita_oro": {
+   "alta": true,
+   "salto": "2025-10-21"
+  },
+  "vol_implicita_sp500": {
+   "alta": true,
+   "salto": "2026-11-05"
+  }
+ }
+}
