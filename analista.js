@@ -5,7 +5,7 @@
 (function(){
 'use strict';
 const WEBLLM = 'https://cdn.jsdelivr.net/npm/@mlc-ai/web-llm@0.2.89/+esm';
-const MODELO = 'Llama-3.2-1B-Instruct-q4f16_1-MLC';
+const MODELO = 'Llama-3.2-1B-Instruct-q4f16_1-MLC', MODELO_32 = 'Llama-3.2-1B-Instruct-q4f32_1-MLC';      // el segundo, para tarjetas gráficas sin media precisión
 
 const $ = id => document.getElementById(id);
 const esc = s => { const d=document.createElement('div'); d.textContent=s==null?'':s; return d.innerHTML; };
@@ -297,7 +297,7 @@ async function responder(q){
   if(!DOC){ burbuja('lab','Los datos aún se están cargando. Repite la pregunta en un segundo.'); return; }
   if(SALUDO.test(norm(q))){ burbuja('lab', /gracias|ok|vale/.test(norm(q))?'A ti. ¿Seguimos con otra?':'Hola. Pregúntame por una estrategia, una minera, un valor del S&P 500 o por lo que queda en pie, y te digo qué hay demostrado y qué no.'); return; }
   const inf=responderInforme(q);
-  if(!inf){ burbuja('lab','De eso no hay nada medido aquí, y prefiero decirlo a inventar. Prueba con una estrategia («volatilidad objetivo», «60/40»), una minera (BTG, HMY…) o «¿qué queda en pie?».'); return; }
+  if(!inf){ burbuja('lab','De eso no hay nada medido aquí, y prefiero decirlo a inventar. Prueba con una materia prima (cobre, gas), una minera (BTG, HMY), una empresa grande o una estrategia («60/40»).'); return; }
   const d=burbuja('lab informe',pintaInforme(inf));
   if(MOTOR) await comentar(q,inf,d);
 }
@@ -307,15 +307,16 @@ let MOTOR=null, CARGANDO=false;
 const SISTEMA='Eres el analista de un laboratorio cuantitativo escéptico. Recibes un INFORME ya calculado y una PREGUNTA. Responde en español, en 2 a 4 frases, tuteando: contesta a la pregunta y di qué haría un inversor prudente con esa evidencia. Usa solo cifras que estén en el informe. No predigas precios, no recomiendes comprar ni vender y no repitas el informe entero.';
 const estado=t=>{ $('cerebro-estado').textContent=t; };
 async function crearMotor(){
-  const w=await import(WEBLLM);
-  return w.CreateMLCEngine(MODELO,{appConfig:{...w.prebuiltAppConfig,cacheBackend:'indexeddb'}, initProgressCallback:p=>{ const m=/(\d+)%/.exec((p&&p.text)||''); estado(m?`Descargando el modelo: ${m[1]}%`:'Preparando el modelo…'); }});
+  const w=await import(WEBLLM), g=await navigator.gpu.requestAdapter();
+  if(!g) throw new Error('el navegador no da acceso a la tarjeta gráfica');
+  return w.CreateMLCEngine(g.features.has('shader-f16')?MODELO:MODELO_32,{appConfig:{...w.prebuiltAppConfig,cacheBackend:'indexeddb'}, initProgressCallback:p=>{ const m=/(\d+)%/.exec((p&&p.text)||''); estado(m?`Descargando el modelo: ${m[1]}%`:'Preparando el modelo…'); }});
 }
 async function activar(){
   if(MOTOR||CARGANDO) return; const b=$('cerebro-btn');
-  if(!navigator.gpu){ estado('Este navegador no tiene WebGPU. Los informes funcionan igual; el comentario necesita Chrome o Edge actualizados.'); return; }
+  if(!navigator.gpu){ estado('Este navegador no tiene WebGPU. Las respuestas funcionan igual; el comentario necesita Chrome o Edge actualizados.'); return; }
   CARGANDO=true; b.disabled=true; estado('Preparando…');
   try{ MOTOR=await crearMotor(); b.hidden=true; estado('Comentario activado.'); try{ localStorage.setItem('nc_analista_activo','1'); }catch(_){} }
-  catch(e){ b.disabled=false; estado('No se ha podido activar ('+String(e&&e.message||e).slice(0,80)+'). Los informes funcionan igual.'); }
+  catch(e){ b.disabled=false; const m=String(e&&e.message||e); estado('No se ha podido activar: '+(/failed to fetch|quota/i.test(m)?'el navegador no tiene sitio para guardar el modelo. Pasa en las ventanas privadas.':m.slice(0,80)+'.')+' Las respuestas funcionan igual.'); }
   CARGANDO=false;
 }
 const cifras=t=>(t.match(/\d+(?:[.,]\d+)*/g)||[]).map(x=>x.replace(/\./g,'').replace(',','.')).map(Number);
