@@ -121,6 +121,7 @@ def test_el_ensayo_no_deja_rastro(tmp_path, monkeypatch):
 def test_numeros_a_la_espanola():
     assert avisos.num(-1234.56, 1) == "−1.234,6"
     assert avisos.num(0.5, 2, False) == "0,50"
+    assert avisos.num(-0.04, 1) == "0,0"
 
 
 def test_global_exige_las_dos_correcciones():

@@ -33,7 +33,8 @@ def experimento(ident):
 
 def num(x, dec=1, signo=True):
     """Número a la española: 1234.5 -> +1.234,5"""
-    s = f"{x:+,.{dec}f}" if signo else f"{x:,.{dec}f}"
+    x = round(float(x), dec) + 0.0                       # sin «−0,0»
+    s = f"{x:+,.{dec}f}" if signo and x else f"{x:,.{dec}f}"
     return s.replace(",", "·").replace(".", ",").replace("·", ".").replace("-", "−")
 
 
