@@ -1,9 +1,9 @@
 """
 Capa de datos del laboratorio.
 
-Descarga precios de cierre diarios. Fuente primaria Yahoo Finance (yfinance);
-si falla, respaldo en Stooq (descarga CSV directa, sin clave). Cachea en disco
-para no depender de la red en cada ejecucion.
+Descarga precios de cierre diarios de Yahoo Finance (yfinance). Si falla, usa la ultima
+copia buena guardada en data_cache y lo dice. Hasta enero de 2027 habia un segundo intento en
+Stooq, pero esa web exige ahora un navegador que resuelva una prueba: llevaba tiempo sin servir.
 
 Nota: en GitHub Actions hay salida a internet libre, asi que aqui funcionara.
 En entornos con red restringida usa cargar_sinteticos() para probar el motor.
@@ -13,8 +13,8 @@ truncado se usa la cache y queda anotado en AVISOS, que run_lab publica en la we
 """
 
 from __future__ import annotations
-import io
 import os
+import time
 import datetime as dt
 import numpy as np
 import pandas as pd
@@ -46,23 +46,8 @@ def _desde_yahoo(ticker: str, anos: int) -> pd.Series | None:
         return None
 
 
-def _desde_stooq(ticker: str) -> pd.Series | None:
-    try:
-        import urllib.request
-        url = f"https://stooq.com/q/d/l/?s={ticker}&i=d"
-        with urllib.request.urlopen(url, timeout=30) as r:
-            raw = r.read().decode("utf-8")
-        df = pd.read_csv(io.StringIO(raw))
-        if "Close" not in df.columns or df.empty:
-            return None
-        df["Date"] = pd.to_datetime(df["Date"])
-        return df.set_index("Date")["Close"].dropna()
-    except Exception:
-        return None
-
-
 def cargar_activo(nombre: str, anos: int | None = None) -> pd.Series:
-    """Carga un activo (cache -> Yahoo -> Stooq)."""
+    """Carga un activo: Yahoo y, si no responde bien, la copia guardada."""
     anos = anos or config.ANOS_HISTORICO
     os.makedirs(config.CACHE_DIR, exist_ok=True)
     sufijo = "" if anos == config.ANOS_HISTORICO else f"_{anos}a"
@@ -77,12 +62,12 @@ def cargar_activo(nombre: str, anos: int | None = None) -> pd.Series:
             guardada = None
 
     s = _desde_yahoo(cfg["yahoo"], anos)
-    if s is None or _truncada(s, guardada):
-        alt = _desde_stooq(cfg["stooq"])
-        if alt is not None and not _truncada(alt, guardada):
-            s = alt
-            _avisa(f"{nombre}: Yahoo no respondió bien; datos de Stooq.")
-        elif guardada is not None:
+    if _truncada(s, guardada):                      # Yahoo falla a ratos: un segundo intento suele bastar
+        time.sleep(3)
+        s = _desde_yahoo(cfg["yahoo"], anos)
+    if _truncada(s, guardada):
+        s = None
+        if guardada is not None:
             s = guardada
             _avisa(f"{nombre}: sin datos nuevos fiables; se usa la copia del {guardada.index[-1]:%d/%m/%Y}.")
     if s is None:
@@ -102,10 +87,10 @@ def _avisa(txt):
 
 
 def _truncada(s, guardada):
-    """¿La descarga trae claramente menos historia que la copia que ya teníamos?"""
+    """¿La descarga trae claramente menos historia, o acaba antes, que la copia que ya teníamos?"""
     if s is None or len(s) == 0:
         return True
-    return guardada is not None and len(s) < 0.9 * len(guardada)
+    return guardada is not None and (len(s) < 0.9 * len(guardada) or s.index[-1] < guardada.index[-1])
 
 
 def cargar_panel(activos: list[str], anos: int | None = None) -> pd.DataFrame:

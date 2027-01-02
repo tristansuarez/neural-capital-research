@@ -55,7 +55,7 @@ def leer_senales(csv_path=LOG_CSV):
                 precio = float(f.get("precio") or 0) or None
             except ValueError:
                 precio = None
-            out.append({"ticker": clave[0], "fecha": clave[1], "precio": precio})
+            out.append({"ticker": clave[0], "fecha": clave[1], "precio": precio, "origen": f.get("origen") or ""})
     return out
 
 
@@ -79,10 +79,12 @@ def operar(senales, datos, indice):
         ops.append(op)
         if tk not in datos:
             continue
-        if tk not in kon:
+        # cada señal se cierra con la misma fórmula que la abrió
+        formula = esc.koncorde if s.get("origen") == esc.ORIGINAL else esc.koncorde_propio
+        if (tk, formula) not in kon:
             d = datos[tk]
-            kon[tk] = esc.koncorde(d[d.index.isin(indice.index)])
-        k = kon[tk]
+            kon[tk, formula] = formula(d[d.index.isin(indice.index)])
+        k = kon[tk, formula]
         i = k.index.searchsorted(pd.Timestamp(s["fecha"]) + timedelta(days=1))
         if i >= len(k):
             op["estado"] = "compra a la próxima apertura"
@@ -159,7 +161,7 @@ def evaluar_koncorde(csv_path=LOG_CSV, sintetico=False):
         "id": "koncorde", "etiqueta": "KONCORDE (S&P 500)",
         "tipo": "Análisis técnico · forward-test en vivo",
         "modelo": "koncorde_v3",
-        "descripcion": ("Señal KONCORDE V3 (Blai5 + régimen de Fosback) medida en "
+        "descripcion": ("Señal KONCORDE (Blai5, con el régimen de Fosback) medida en "
                         "vivo, sin sesgo de supervivencia."),
     }
     if sintetico:
@@ -176,6 +178,21 @@ def evaluar_koncorde(csv_path=LOG_CSV, sintetico=False):
         if indice is None:
             return base | {"sin_datos": True, "sin_datos_txt": "Yahoo no ha servido el índice en esta ejecución."}
     ops, diario = operar(senales, datos, indice)
+    import escaner as esc
+    nuevas = [s for s in senales if s.get("origen") == esc.ORIGINAL]
+    viejas = [s for s in senales if s.get("origen") != esc.ORIGINAL]
+    formula = ""
+    if viejas and not sintetico:
+        # se mide la fórmula original cuando tenga muestra; hasta entonces, la variante que se registró en 2026
+        op_n, di_n = operar(nuevas, datos, indice)
+        if len(di_n) >= MIN_SESIONES:
+            ops, diario = op_n, di_n
+            formula = "Estas cifras son de la fórmula original de Blai5, registrada desde enero de 2027. "
+        else:
+            ops, diario = operar(viejas, datos, indice)
+            formula = (f"<b>No es el KONCORDE original.</b> Hasta diciembre de 2026 se registró por error una variante con otros "
+                       f"pesos y medias. Desde enero de 2027 se registra la fórmula de Blai5 ({len(nuevas)} señales hasta hoy), que se "
+                       f"publicará aquí cuando cumpla {MIN_SESIONES} sesiones. ")
     ops.sort(key=lambda o: o["fecha"], reverse=True)
     estados = {e: [o for o in ops if o["estado"] == e] for e in {o["estado"] for o in ops}}
     cerradas, abiertas = estados.get("cerrada", []), estados.get("abierta", [])
@@ -222,7 +239,7 @@ def evaluar_koncorde(csv_path=LOG_CSV, sintetico=False):
         "curva_titulo": "Un dólar repartido entre las señales abiertas",
         "curva_sub": ("Cada día el dinero se reparte por igual entre todas las posiciones abiertas y se compara con "
                       "el S&P 500 en los mismos tramos, con dividendos."),
-        "nota": ("Compra a la apertura siguiente a la señal y venta a la apertura siguiente a que el marrón cruce su "
+        "nota": (formula + "Compra a la apertura siguiente a la señal y venta a la apertura siguiente a que el marrón cruce su "
                  f"media a la baja; comisión de {COSTE:.2f}% por operación completa. <b>Recuperación de enero de 2027:</b> "
                  "un fallo de publicación impidió guardar el registro durante seis meses y esta página mostraba cero "
                  "señales; se ha reconstruido con los mensajes fechados del canal de Telegram. "

@@ -10,7 +10,7 @@ const MODELO = 'Llama-3.2-1B-Instruct-q4f16_1-MLC';
 const $ = id => document.getElementById(id);
 const esc = s => { const d=document.createElement('div'); d.textContent=s==null?'':s; return d.innerHTML; };
 const plano = h => { const d=document.createElement('div'); d.innerHTML=(h||'').replace(/<\/(tr|div|p|li)>/gi,' ').replace(/<\/(td|th)>/gi,' · ').replace(/<br\s*\/?>/gi,' '); return d.textContent.replace(/\s+/g,' ').trim(); };
-const corto = s => (s||'').replace(/ · [\d.]+ (eventos|meses)$/,'');
+const corto = s => limpia(s||'');
 const norm = s => (s||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9/%&]+/g,' ').trim();
 const P = x => N(x,1,true), pct = x => N(x,1)+'%';
 
@@ -29,10 +29,11 @@ function csv(txt){
 }
 
 // ---------- Datos ----------
-let DOC=null, EXP={}, EST=[], MINERAS=[], SENALES=[], FRAGS=[];
+let DOC=null, EXP={}, EST=[], MINERAS=[], SENALES=[], FRAGS=[], RADAR=null, SEM=null;
 async function cargar(){
   const texto = u => fetch(u,{cache:'no-cache'}).then(r=>r.ok?r.text():'').catch(()=> '');
-  const [doc,m,s] = await Promise.all([pideJSON('resultados.json'), texto('forward_mineras.csv'), texto('senales_log.csv')]);
+  const [doc,m,s,rd,sem] = await Promise.all([pideJSON('resultados.json').then(exige), texto('forward_mineras.csv'), texto('senales_log.csv'), pideJSON('radar.json').catch(()=>null), pideJSON('graficos_semana.json').catch(()=>null)]);
+  RADAR = rd; SEM = sem && sem.valores;
   DOC = doc; doc.experimentos.forEach(e=>{ EXP[e.id]=e; });
   EST = doc.experimentos.flatMap(e=>(e.figuras||[]).filter(f=>f.comp).map(f=>({f,e})));
   MINERAS = csv(m); SENALES = csv(s);
@@ -81,7 +82,7 @@ function informeEstrategia({f,e}){
   partes.push(['Lectura', l]);
   const vivo = ((EXP.forward_carteras||{}).resumen_vivo||{}), k = {'V1 ·':'V1','1 · V':'V1','B3 ·':'B3','C4 ·':'C4'}[f.nombre.slice(0,4)];
   if(k && vivo.difs && vivo.difs[k]!==undefined) partes.push(['En vivo', `Lleva ${vivo.meses} meses de registro: ${P(vivo.difs[k])} puntos frente a la bolsa. Todavía no significa nada. ${enlace('forward_carteras','Ver el registro')}.`]);
-  return {titulo:f.nombre, url:'lab.html?id='+e.id, fuente:e.etiqueta, partes};
+  return {titulo:limpia(f.nombre), url:'lab.html?id='+e.id, fuente:e.etiqueta, partes};
 }
 function informeSenales(e, soloTipo){
   const fs = e.figuras.filter(f=>!soloTipo||f.tipo===soloTipo), partes=[];
@@ -94,7 +95,7 @@ function informeSenales(e, soloTipo){
     : con.length?'Donde hay señal, va al revés de lo que promete el manual: seguirla habría costado dinero.'
     : ok.length?'Lo que sale a favor se apoya en empresas supervivientes; no es una ventaja fiable.'
     : 'No hay base para operar con esto. Que una señal se vea clara en un gráfico no la hace rentable.']);
-  return {titulo:soloTipo?corto(fs[0].nombre):e.etiqueta, url:'lab.html?id='+e.id, fuente:e.etiqueta, partes};
+  return {titulo:soloTipo?corto(fs[0].nombre):TITULO[e.id]||e.etiqueta, url:'lab.html?id='+e.id, fuente:e.etiqueta, partes};
 }
 function informeGeneral(e){
   if(e.figuras && e.figuras.length) return e.figuras[0].comp ? informeLote(e) : informeSenales(e);
@@ -109,16 +110,37 @@ function informeGeneral(e){
   if(e.prevision) partes.push(['Previsión actual', `${esc(e.prevision.regimen)} `+e.prevision.puntos.filter(p=>[1,21,63,252].includes(p.h)).map(p=>`${esc(p.etiqueta)}: ${pct(p.vol)} [${N(p.lo)}; ${N(p.hi)}]`).join(' · ')+'. Es la amplitud esperada de los movimientos, no su dirección.']);
   const n = plano(e.nota||'').split(/(?<=\.)\s/).slice(0,2).join(' ');
   if(n && !e.prevision) partes.push(['A tener en cuenta', esc(n)]);
-  return {titulo:e.etiqueta, url:'lab.html?id='+e.id, fuente:e.etiqueta, partes};
+  return {titulo:TITULO[e.id]||e.etiqueta, url:'lab.html?id='+e.id, fuente:e.etiqueta, partes};
 }
 function informeLote(e){
   const fs=e.figuras, dem=fs.filter(f=>f.puntos[0].sig_fdr||f.comp.dsh_fdr||f.comp.ddd_fdr), buenas=dem.filter(f=>!f.alerta&&((f.comp.ddd_fdr&&f.comp.ddd>0)||(f.comp.dsh_fdr&&f.comp.dsh>0)||(f.puntos[0].sig_fdr&&f.puntos[0].valor>0)));
   const mejor=[...fs].sort((a,b)=>b.comp.dsh-a.comp.dsh)[0];
-  return {titulo:e.etiqueta, url:'lab.html?id='+e.id, fuente:e.etiqueta, partes:[
+  return {titulo:TITULO[e.id]||e.etiqueta, url:'lab.html?id='+e.id, fuente:e.etiqueta, partes:[
     ['Qué se probó', `${fs.length} estrategias con tres pruebas cada una (rentabilidad, Sharpe y caída máxima).`],
-    ['Qué salió', dem.length?dem.map(f=>`<b>${esc(f.nombre)}</b>: ${plano(chipsVeredicto(f))}`).join('. ')+'.':'Ninguna demuestra ser distinta de su rival.'],
-    ['Lectura', (buenas.length?'Lo demostrado a favor es, sobre todo, caer menos; no rendir más. ':'')+`La de mejor relación rentabilidad-riesgo en la muestra es <b>${esc(mejor.nombre)}</b> (Sharpe ${N(mejor.comp.sh,2)} frente a ${N(mejor.comp.sh_r,2)})${mejor.comp.dsh_fdr?'':', una diferencia que cabe en el azar'}.`],
-    ['Pregunta por una', fs.slice(0,8).map(f=>`<button class="enlace" data-q="${esc(f.nombre)}">${esc(f.nombre.split(' — ')[0].slice(0,46))}</button>`).join(' ')]]};
+    ['Qué salió', dem.length?dem.map(f=>`<b>${esc(limpia(f.nombre))}</b>: ${plano(chipsVeredicto(f))}`).join('. ')+'.':'Ninguna se distingue de su rival.'],
+    ['Lectura', (buenas.length?'Lo demostrado a favor es, sobre todo, caer menos; no rendir más. ':'')+`La de mejor relación rentabilidad-riesgo en la muestra es <b>${esc(limpia(mejor.nombre))}</b> (Sharpe ${N(mejor.comp.sh,2)} frente a ${N(mejor.comp.sh_r,2)})${mejor.comp.dsh_fdr?'':', una diferencia que cabe en el azar'}.`],
+    ['Pregunta por una', fs.slice(0,8).map(f=>`<button class="enlace" data-q="${esc(f.nombre)}">${esc(limpia(f.nombre))}</button>`).join(', ')]]};
+}
+/** La lista de la semana. */
+function informeRadar(tk){
+  const it=(RADAR.items||[]).filter(x=>!tk||x.ticker===tk);
+  return {titulo:'Qué mirar esta semana', url:'index.html', fuente:'Qué mirar', partes: it.length ? [...it.map(x=>[x.nombre, esc(x.frase)]), ['','Casi siempre hay una noticia detrás. Esto dice dónde mirar, no qué comprar.']] : [['','Esta semana no ha pasado nada fuera de lo normal.']]};
+}
+/** Cómo está un valor de los que se dibujan: precio, recorrido, niveles cercanos y si esta semana destaca. */
+function partesValor(tk){
+  const v=SEM[tk], c=v.velas.map(x=>x[3]), h=v.velas.map(x=>x[1]), l=v.velas.map(x=>x[2]), n=c.length, u=c[n-1], r=k=>n>k?(u/c[n-1-k]-1)*100:null, d=x=>`${N(x,x<100?2:0)} $`, dijo=k=>`${P(r(k),1)}%`;
+  const alto=Math.max(...h), bajo=Math.min(...l), x=RADAR&&(RADAR.items||[]).find(i=>i.ticker===tk), partes=[];
+  partes.push(['Precio', `${d(u)}${v.grupo==='Materias primas'?` (fondo ${tk})`:''}. En la última semana, ${dijo(5)}; en un mes, ${dijo(21)}; en seis meses, ${dijo(126)}. En el último año se ha movido entre ${d(bajo)} y ${d(alto)}: está ${N((1-u/alto)*100,0)>0?`un ${N((1-u/alto)*100,0)}% por debajo del máximo`:'en máximos'}.`]);
+  partes.push(['Esta semana', x ? esc(x.frase)+' Está en la lista de lo que conviene mirar.' : 'No ha hecho nada fuera de lo normal.']);
+  const niv=(v.vigentes||[]).filter(z=>z.nivel);
+  partes.push(['Niveles cercanos', (niv.length?niv.map(z=>`${esc(z.nombre)} en ${d(z.nivel)}, con ${z.toques} toques`).join('. ')+'. Sirven para leer el gráfico, no anticipan nada.':'Ninguno claro a menos de un 15% del precio.')+` <a href="visor.html?v=${tk}">Ver el gráfico</a>.`]);
+  return partes;
+}
+function valorDe(q,n){
+  if(!SEM) return null;
+  const mayus=(q.match(/\b[A-Z]{1,5}(?:-[A-Z])?\b/g)||[]).find(t=>SEM[t]&&t.length>1); if(mayus) return mayus;
+  const alias={gas:'UNG',petroleo:'USO',crudo:'USO',uranio:'URA'}, a=Object.keys(alias).find(k=>new RegExp('\\b'+k+'\\b').test(n)&&SEM[alias[k]]); if(a) return alias[a];
+  return Object.keys(SEM).find(t=>{ const m=norm(SEM[t].nombre).trim(); return m.length>2 && new RegExp('\\b'+m.replace(/[^a-z0-9 ]/g,'.')+'\\b').test(n); })||null;
 }
 /** Qué carteras hay registradas este mes y cómo van. */
 function informeCarteras(){
@@ -155,10 +177,10 @@ function informeTicker(tk){
 function informeGlobal(){
   const g=DOC.global, fav=g.supervivientes.filter(x=>x.favor), lim=fav.filter(x=>!x.alerta), vol=lim.filter(x=>/^garch_/.test(x.id)), otr=lim.filter(x=>!/^garch_/.test(x.id)), con=g.supervivientes.filter(x=>!x.favor);
   const lista = a => { const m=new Map(); a.forEach(x=>{ if(!m.has(x.nombre)) m.set(x.nombre,[]); m.get(x.nombre).push(conUnidad(x.medida,x.valor)); });
-    return [...m].map(([n,v])=>`<b>${esc(corto(n).replace(/^\d+ · /,''))}</b>: ${v.join(', ')}`).join('.<br>'); };
-  return {titulo:'Qué queda en pie', url:'resumen.html', fuente:'Resumen', partes:[
+    return [...m].map(([n,v])=>`<b>${esc(corto(n))}</b>: ${v.join(', ')}`).join('.<br>'); };
+  return {titulo:'Qué funciona', url:'resumen.html', fuente:'Resumen', partes:[
     ['La cuenta', `${N(g.pruebas,0)} pruebas. Corregidas por haber hecho tantas, ${fav.length} salen a favor y ${con.length} en contra.`],
-    ['A favor', (vol.length?'La volatilidad se puede prever: el GARCH mejora al modelo ingenuo. ':'')+(otr.length?'<br>'+lista(otr)+'.':'Nada más sin sesgos conocidos.')],
+    ['A favor', (vol.length?'En el S&P 500, el modelo prevé cuánto se moverá mejor que una media sencilla. ':'')+(otr.length?'<br>'+lista(otr)+'.':'Nada más sin sesgos conocidos.')],
     ['En contra', con.length?lista(con)+'.':'Nada.'],
     ['Lectura', 'Lo que el laboratorio sabe hacer es medir y repartir riesgo, no adivinar precios. Ninguna estrategia demuestra rendir más que comprar y mantener sin asumir más riesgo.']]};
 }
@@ -166,15 +188,15 @@ function informeComparar(a,b){
   const ca=a.f.comp, cb=b.f.comp, fila=(t,x,y,u,d)=>`<tr><td>${t}</td><td class="${x>y?'pos':''}">${N(x,d)}${u}</td><td class="${y>x?'pos':''}">${N(y,d)}${u}</td></tr>`;
   const mismo = Math.abs(ca.meses-cb.meses)<12;
   const g = ca.sh===cb.sh?null:(ca.sh>cb.sh?a:b), r = ca.dd===cb.dd?null:(ca.dd>cb.dd?a:b);
-  return {titulo:`${a.f.nombre.split(' — ')[0]} frente a ${b.f.nombre.split(' — ')[0]}`, url:'rentabilidades.html', fuente:'Comparador', partes:[
-    ['Cifras', tabla(['',esc(a.f.nombre.slice(0,34)),esc(b.f.nombre.slice(0,34))], fila('Rentabilidad anual',ca.cagr,cb.cagr,'%',1)+fila('Caída máxima',ca.dd,cb.dd,'%',1)+fila('Sharpe',ca.sh,cb.sh,'',2)+`<tr><td>Demostrado</td><td>${chipsVeredicto(a.f)}</td><td>${chipsVeredicto(b.f)}</td></tr>`)],
-    ['Lectura', (g?`<b>${esc(g.f.nombre.split(' — ')[0])}</b> pagó mejor el riesgo`:'Pagaron igual el riesgo')+(r&&g?(r===g?' y además cayó menos.':`; la otra cayó menos.`):'.')+(mismo?'':' Ojo: no cubren los mismos meses, así que la comparación es orientativa.')+' La diferencia entre ellas no se ha sometido a prueba directa: cada una se mide contra su propio rival.']]};
+  return {titulo:`${limpia(a.f.nombre)} frente a ${limpia(b.f.nombre)}`, url:'rentabilidades.html', fuente:'Comparador', partes:[
+    ['Cifras', tabla(['',esc(limpia(a.f.nombre)),esc(limpia(b.f.nombre))], fila('Rentabilidad anual',ca.cagr,cb.cagr,'%',1)+fila('Caída máxima',ca.dd,cb.dd,'%',1)+fila('Sharpe',ca.sh,cb.sh,'',2)+`<tr><td>Demostrado</td><td>${chipsVeredicto(a.f)}</td><td>${chipsVeredicto(b.f)}</td></tr>`)],
+    ['Lectura', (g?`<b>${esc(limpia(g.f.nombre))}</b> pagó mejor el riesgo`:'Pagaron igual el riesgo')+(r&&g?(r===g?' y además cayó menos.':`; la otra cayó menos.`):'.')+(mismo?'':' Ojo: no cubren los mismos meses, así que la comparación es orientativa.')+' La diferencia entre ellas no se ha sometido a prueba directa: cada una se mide contra su propio rival.']]};
 }
 function informeRanking(k,t){
   const b=EST.filter(x=>/S&P 500/.test(x.f.comp.rival)&&!x.f.alerta), v={cae:x=>x.f.comp.dd, sh:x=>x.f.comp.sh, rend:x=>x.f.comp.cagr}[k], u=k==='sh'?'':'%', d=k==='sh'?2:1, vistos=new Set();
   const top=b.sort((x,y)=>v(y)-v(x)).filter(x=>{ const c=v(x)+'|'+x.f.comp.cagr; if(vistos.has(c)) return false; vistos.add(c); return true; }).slice(0,6);
   return {titulo:t, url:'rentabilidades.html', fuente:'Comparador', partes:[
-    ['Las primeras', tabla(['Estrategia',{cae:'Caída máx.',sh:'Sharpe',rend:'Rentab. anual'}[k],'Bolsa','Demostrado'], top.map(x=>`<tr><td class="nom"><button class="enlace" data-q="${esc(x.f.nombre)}">${esc(x.f.nombre)}</button></td><td>${N(v(x),d)}${u}</td><td class="est-obs">${N({cae:x.f.comp.dd_r,sh:x.f.comp.sh_r,rend:x.f.comp.cagr_r}[k],d)}${u}</td><td class="ver">${chipsVeredicto(x.f)}</td></tr>`).join(''))],
+    ['Las primeras', tabla(['Estrategia',{cae:'Caída máx.',sh:'Sharpe',rend:'Rentab. anual'}[k],'Bolsa','Demostrado'], top.map(x=>`<tr><td class="nom"><button class="enlace" data-q="${esc(x.f.nombre)}">${esc(limpia(x.f.nombre))}</button></td><td>${N(v(x),d)}${u}</td><td class="est-obs">${N({cae:x.f.comp.dd_r,sh:x.f.comp.sh_r,rend:x.f.comp.cagr_r}[k],d)}${u}</td><td class="ver">${chipsVeredicto(x.f)}</td></tr>`).join(''))],
     ['Lectura', 'Elegir la primera de una lista ordenada a posteriori es la forma más fácil de engañarse: parte de su ventaja es suerte. Lo que cuenta es la última columna.']]};
 }
 const GLOSARIO = [
@@ -231,14 +253,20 @@ function responderInforme(q){
   const universo=new Set([...MINERAS.map(r=>r.ticker),...Object.keys((EXP.forward_mineras||{}).descartadas||{})]);
   if(/noticia|titular|prensa/.test(n)){ const t=mayus.find(x=>universo.has(x)), i=t?informeMinera(t):{titulo:'Noticias',partes:[]};
     i.partes.unshift(['Noticias','El laboratorio no sigue noticias: solo precios, cuentas publicadas y sus propios registros.'+(t?' De '+t+' consta esto:':' Puedo contarte lo que consta de una minera (BTG, KGC, HMY…) o de una estrategia.')]); return i; }
-  for(const t of mayus) if(universo.has(t)) return informeMinera(t);
-  for(const t of mayus) if(SENALES.some(r=>r.ticker===t)) return informeTicker(t);
+  const val=valorDe(q,n), suelto=val && tokens(q).length<=tokens(SEM[val].nombre).length+1 && !/volatil|mover|mueve|garch|estrateg|cartera|media de|\bpar\b|comprar|subir|bajar|compar|frente a|funciona|invertir/.test(n) && !(/\boro\b/.test(n)&&/\bplata\b/.test(n));
+  for(const t of [...mayus,val]) if(t && universo.has(t)){ const i=informeMinera(t); if(SEM&&SEM[t]){ i.titulo=`${SEM[t].nombre} (${t})`; i.partes.unshift(...partesValor(t)); } return i; }
+  for(const t of mayus) if(SENALES.some(r=>r.ticker===t)){ const i=informeTicker(t); if(SEM&&SEM[t]){ i.titulo=`${SEM[t].nombre} (${t})`; i.partes.unshift(...partesValor(t)); } return i; }
+  if(suelto){ const partes=partesValor(val), e=EXP['garch_'+metalDe(n)], p=e&&e.prevision&&e.prevision.puntos.find(x=>x.h===21);
+    if(p) partes.push(['Cuánto se puede mover', `En el próximo mes, el modelo espera una volatilidad anual del ${pct(p.vol)}; lo normal es un ${pct(e.prevision.largo_plazo)}. No dice hacia dónde. ${enlace(e.id,'Ver la previsión')}.`]);
+    return {titulo:SEM[val].nombre, url:'visor.html?v='+val, fuente:'Gráficos', partes}; }
+  if(/garch/.test(n)) return informeGeneral(EXP['garch_'+(metalDe(n+' volatilidad')||'sp500')]);
   if(/compar|frente a| vs |versus|mejor .* o /.test(' '+n+' ') && ests.length>1) return informeComparar(ests[0],ests[1]);
-  if(/\b(canal|telegram|avis\w*)\b/.test(n)) return {titulo:'Cuándo escribe el canal', url:'metodologia.html#canal', fuente:'Metodología', partes:[['','Solo si empieza el mes y cambian las carteras, si la volatilidad prevista del S&P 500 o del oro da un salto (y cuando vuelve la calma), o si algo entra o sale de lo demostrado. Unas quince veces al año.']]};
+  if(/\b(canal|telegram|avis\w*)\b/.test(n)) return {titulo:'Cuándo escribe el canal', url:'metodologia.html#mirar', fuente:'Método', partes:[['','Los sábados, con las empresas y materias primas que esa semana se han salido de lo normal. Como mucho seis. Si no destaca nada, no escribe.']]};
   if(/(comprar|compra|rebot\w*|recuper\w*).*(caid|cae|baj|desplom)/.test(n)){ const e=EXP.hipotesis_clasicas, f=e&&(e.figuras||[]).find(x=>/^H2/.test(x.nombre)); if(f) return informeSenales(e,f.tipo); }
+  if(RADAR && /\b(que|donde|cuales?) (miro|mirar|hay que mirar|destaca)|esta semana|lista de la semana/.test(n)) return informeRadar();
   if(/este mes|(que|cuales) carteras?|carteras? (del mes|hay|en vivo|registrad)|van las carteras|posicion(es)? actual/.test(n)) return informeCarteras();
   if(/(cuanto|como de).*(mover|mueve|oscil|agitad|nervios)/.test(n)) return informeGeneral(EXP['garch_'+(metalDe(n+' volatilidad')||'sp500')]);
-  if(/volatilidad/.test(n) && !/objetivo|implicita|baja/.test(n)){ const m=metalDe(n); return m?informeGeneral(EXP['garch_'+m]):informeGeneral(EXP.garch_oro); }
+  if(/volatilidad/.test(n) && !/objetivo|implicita|baja/.test(n)){ const m=metalDe(n); return informeGeneral(EXP['garch_'+(m||'sp500')]); }
   if(/subira|bajara|va a subir|va a bajar|predi|pronost|cuanto valdra|precio objetivo|comprar(ia)? ahora|deberia comprar/.test(n)) return {titulo:'Sobre predecir precios', partes:[['', 'Aquí no se predicen precios, y es una conclusión, no una excusa: ninguna de las señales de dirección probadas supera el azar de forma fiable. Lo que sí se puede prever es cuánto se moverá un activo.'],['Lo más cercano que puedo darte', enlace('panel_metales','La previsión de volatilidad de los metales')+' y '+`<a href="resumen.html">lo que queda en pie</a>.`]]};
   const ali=EXP_ALIAS.find(([x,id])=>x.test(n)&&EXP[id]);
   if(ali && ali[1]==='forward_carteras' && !ests.length) return informeCarteras();
@@ -260,8 +288,8 @@ function responderInforme(q){
 }
 
 // ---------- Conversación ----------
-function burbuja(cls,html,quieta){ const d=document.createElement('div'); d.className='msg '+cls; d.innerHTML=html; $('hist').appendChild(d); castellano(d); if(!quieta) d.scrollIntoView({behavior:'smooth',block:'start'}); return d; }
-const pintaInforme = i => `<h3>${i.url?`<a href="${i.url}">${esc(i.titulo)}</a>`:esc(i.titulo)}</h3>`+i.partes.map(([t,h])=>`<div class="parte">${t?`<div class="pt">${t}</div>`:''}<div>${h}</div></div>`).join('');
+function burbuja(cls,html,quieta){ const d=document.createElement('div'); d.className='msg '+cls; d.innerHTML=html; $('hist').appendChild(d); castellano(d); acomoda(d); if(!quieta) d.scrollIntoView({behavior:'smooth',block:'start'}); return d; }
+const pintaInforme = i => `<h3>${i.url?`<a href="${i.url}">${esc(i.titulo)}</a>`:esc(i.titulo)}</h3>`+i.partes.map(([t,h])=>`<div class="parte">${t?`<b>${t}${/[?.]$/.test(t)?'':'.'}</b> `:''}${h}</div>`).join('');
 const SALUDO=/^\s*(hola|buenas|buenos dias|buenas tardes|buenas noches|hey|que tal|hola que tal|gracias|ok|vale)[\s!.,?]*$/;
 let ocupado=false;
 async function responder(q){
@@ -312,13 +340,13 @@ async function comentar(q,inf,d){
 
 document.addEventListener('DOMContentLoaded', ()=>{
   if(!$('hist')) return;
-  ['¿Qué queda en pie?','Volatilidad objetivo','Compara 60/40 y volatilidad objetivo','¿Qué estrategia cae menos?','¿Por qué no está HMY?','¿Cómo va KONCORDE?','Volatilidad del oro','¿Qué es el FDR?'].forEach(t=>{ const b=document.createElement('button'); b.type='button'; b.textContent=t; b.onclick=()=>responder(t); $('chips').appendChild(b); });
+  $('ejemplos').innerHTML = 'Por ejemplo: '+['¿Qué miro esta semana?','¿Cómo está el cobre?','¿Qué funciona?','¿Qué estrategia cae menos?'].map(t=>`<button type="button" class="enlace" data-q="${t}">${t}</button>`).join(', ')+'.';
   $('form').addEventListener('submit',e=>{ e.preventDefault(); const q=$('preg').value.trim(); if(q){ $('preg').value=''; responder(q); } });
-  $('hist').addEventListener('click',e=>{ const b=e.target.closest('[data-q]'); if(b) responder(b.dataset.q); });
+  document.addEventListener('click',e=>{ const b=e.target.closest('[data-q]'); if(b) responder(b.dataset.q); });
   $('cerebro-btn').addEventListener('click',activar);
-  cargar().then(()=>{ burbuja('lab informe',pintaInforme(informeGlobal()),true); const q=new URLSearchParams(location.search).get('q'); if(q) responder(q);
+  cargar().then(()=>{ const q=new URLSearchParams(location.search).get('q'); if(q) responder(q);
     try{ if(localStorage.getItem('nc_analista_activo')==='1'&&navigator.gpu) activar(); }catch(_){} })
-    .catch(()=>burbuja('lab','No se han podido cargar los datos del laboratorio. Recarga la página en unos minutos.'));
+    .catch(()=>burbuja('lab','No se han podido cargar los datos. Recarga la página dentro de unos minutos.'));
 });
 window.ANALISTA={responderInforme, pintaInforme, plano, cotejar, listo:()=>!!DOC};
 })();

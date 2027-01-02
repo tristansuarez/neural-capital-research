@@ -5,17 +5,17 @@ Aqui se declara que activos hay y con que tickers se descargan. Anadir un
 activo nuevo es tocar solo este archivo (mas su modelo, si lo lleva).
 """
 
-# Tickers en Yahoo Finance (fuente primaria) y Stooq (respaldo).
+# Tickers en Yahoo Finance.
 # GC=F = futuro del oro, SI=F = futuro de la plata, ^GSPC = S&P 500.
 ACTIVOS = {
-    "oro":     {"yahoo": "GC=F",  "stooq": "xauusd"},
-    "plata":   {"yahoo": "SI=F",  "stooq": "xagusd"},
-    "platino": {"yahoo": "PL=F",  "stooq": "xptusd"},
-    "paladio": {"yahoo": "PA=F",  "stooq": "xpdusd"},
-    "cobre":   {"yahoo": "HG=F",  "stooq": "hg.f"},
-    "sp500":   {"yahoo": "^GSPC", "stooq": "^spx"},
+    "oro":     {"yahoo": "GC=F"},
+    "plata":   {"yahoo": "SI=F"},
+    "platino": {"yahoo": "PL=F"},
+    "paladio": {"yahoo": "PA=F"},
+    "cobre":   {"yahoo": "HG=F"},
+    "sp500":   {"yahoo": "^GSPC"},
     # Con dividendos: es lo que cobra quien compra y mantiene. Para comparar estrategias.
-    "sp500_dividendos": {"yahoo": "SPY", "stooq": "spy.us"},
+    "sp500_dividendos": {"yahoo": "SPY"},
 }
 
 # Anos de historico a descargar.

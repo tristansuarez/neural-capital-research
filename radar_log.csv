@@ -1,0 +1,3 @@
+fecha,ticker,nombre,direccion,precio,referencia,precio_referencia,puntos,motivos,registrado
+2026-12-31,UNG,Gas natural,-1,8.76,SPY,723.41,2,semana,2027-01-02T02:57:15+00:00
+2026-12-31,CPER,Cobre,1,35.84,SPY,723.41,2,semana,2027-01-02T02:57:15+00:00

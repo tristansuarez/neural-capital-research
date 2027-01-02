@@ -22,19 +22,27 @@ HZ_PAR = [5, 10, 21, 63, 126]
 LAB_PAR = {5: "1 sem", 10: "2 sem", 21: "1 mes", 63: "3 meses", 126: "6 meses"}
 
 
+def z_par(la, lb_, ventana=252):
+    """Regresión móvil de un log-precio sobre otro: (beta, z del residuo de hoy), con los datos hasta cada día.
+
+    El residuo de toda la ventana se mide con la beta de ESE día. Hasta enero de 2027 se encadenaban los
+    residuos de cada día con su propia beta: como el nivel del log-precio multiplica cualquier cambio de la
+    beta, la z reflejaba sobre todo esos cambios y no que los precios se hubieran separado."""
+    a, b = pd.Series(np.asarray(la, float)), pd.Series(np.asarray(lb_, float))
+    ma, mb = a.rolling(ventana).mean(), b.rolling(ventana).mean()
+    va, vb = a.rolling(ventana).var(), b.rolling(ventana).var()
+    beta = a.rolling(ventana).cov(b) / vb
+    sd = np.sqrt(np.maximum(va - beta ** 2 * vb, 0.0))
+    return beta.values, ((a - ma - beta * (b - mb)) / sd.where(sd > 1e-9)).values
+
+
 def horizonte_par(panel, a="oro", b="plata", titulo_par="par", z_entry=1.5, lb=252, gap=5):
     """Tras una divergencia de >=z_entry sigmas, retorno de apostar a la reversión a h días."""
     df = panel.dropna()
     if not {a, b}.issubset(df.columns) or len(df) < lb + 200:
         return None
-    lo = np.log(df[a].astype(float))
-    lp = np.log(df[b].astype(float))
-    cov = lo.rolling(lb).cov(lp)
-    var = lp.rolling(lb).var()
-    beta = cov / var                                   # ratio de cobertura rodante (sin lookahead)
-    spread = lo - beta * lp
-    z = (spread - spread.rolling(lb).mean()) / spread.rolling(lb).std()
-    la, lb_, bt, zz = lo.values, lp.values, beta.values, z.values
+    la, lb_ = np.log(df[a].values.astype(float)), np.log(df[b].values.astype(float))
+    bt, zz = z_par(la, lb_, lb)                        # solo con lo sabido cada día
     n = len(zz)
 
     ev, last = np.zeros(n), -10 ** 9

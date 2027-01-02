@@ -96,13 +96,12 @@ class PairsModel(Model):
         spread_now = a_now - self.beta * b_now - self.alpha
         z = (spread_now - self.spread_mean) / self.spread_std
 
-        pos_spread = -np.clip(z / self.z_entry, -1.0, 1.0)
-        w_a = pos_spread
-        w_b = -pos_spread * self.beta
-        gross = abs(w_a) + abs(w_b)
-        if gross > 0:
-            w_a /= gross
-            w_b /= gross
+        # proporcional a la desviación: a z_entry desviaciones, el 100% del capital entre las dos patas.
+        # (Hasta enero de 2027 se dividía por la posición total, y cualquier desviación, por pequeña que
+        # fuera, abría la posición entera.)
+        pos = -np.clip(z / self.z_entry, -1.0, 1.0)
+        bruto = 1.0 + abs(self.beta)
+        w_a, w_b = pos / bruto, -pos * self.beta / bruto
         return {self.a: float(w_a), self.b: float(w_b)}
 
 

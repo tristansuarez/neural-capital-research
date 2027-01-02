@@ -49,120 +49,221 @@ FIGURAS = {
 
 
 # --------------------------- detección ---------------------------
-def _rupturas(h, l, c, k=5, tol=0.03, win=60, buf=0.005):
-    """Genera (tipo, direccion, a, b, j, nivel_en_j): dos pivotes seguidos y la vela que rompe.
-
-    CAUSAL: un pivote en b solo se conoce cuando han pasado k velas más, así que una ruptura
-    anterior a b+k no era operable. Si el precio rompe antes de que el pivote se confirme, el
-    evento se descarta (hasta enero de 2027 se contaba, y era mirar al futuro)."""
-    n = len(c)
-    if n < 3 * k + 10:
-        return
-    ph = [i for i in range(k, n - k) if h[i] == max(h[i - k:i + k + 1])]
-    pl = [i for i in range(k, n - k) if l[i] == min(l[i - k:i + k + 1])]
-
-    def primera(b, rompe):
-        for j in range(b + 1, min(b + win, n)):
-            if rompe(j):
-                return j if j >= b + k else None
-        return None
-
-    # Doble techo / doble suelo: dos pivotes a precio similar + ruptura del cuello
-    for a, b in zip(ph, ph[1:]):
-        if 10 <= b - a <= win and abs(h[a] - h[b]) / h[a] < tol:
-            cuello = float(l[a:b + 1].min())
-            j = primera(b, lambda j: c[j] < cuello * (1 - buf))
-            if j is not None:
-                yield "doble_techo", -1, a, b, j, cuello
-    for a, b in zip(pl, pl[1:]):
-        if 10 <= b - a <= win and abs(l[a] - l[b]) / l[a] < tol:
-            cuello = float(h[a:b + 1].max())
-            j = primera(b, lambda j: c[j] > cuello * (1 + buf))
-            if j is not None:
-                yield "doble_suelo", +1, a, b, j, cuello
-
-    # Líneas de tendencia / resistencia y soporte (par de pivotes -> recta -> ruptura)
-    for a, b in zip(ph, ph[1:]):
-        if 5 <= b - a <= win:
-            m = (h[b] - h[a]) / (b - a)
-            j = primera(b, lambda j: c[j] > (h[b] + m * (j - b)) * (1 + buf))
-            if j is not None:
-                yield ("ruptura_tendencia_bajista" if m < 0 else "ruptura_resistencia"), +1, a, b, j, \
-                    float(h[b] + m * (j - b))
-    for a, b in zip(pl, pl[1:]):
-        if 5 <= b - a <= win:
-            m = (l[b] - l[a]) / (b - a)
-            j = primera(b, lambda j: c[j] < (l[b] + m * (j - b)) * (1 - buf))
-            if j is not None:
-                yield ("ruptura_tendencia_alcista" if m > 0 else "ruptura_soporte"), -1, a, b, j, \
-                    float(l[b] + m * (j - b))
+# Reglas tomadas de los manuales ANTES de medir nada (Murphy, caps. 4 y 5; Villahermosa, «Líneas»):
+#   - Solo cuentan los giros con entidad: el precio debe retroceder 3 ATR para confirmar un techo o un
+#     suelo. La fecha en que se confirma es la que se usa, nunca la del giro: no se mira al futuro.
+#   - Soporte y resistencia son HORIZONTALES y necesitan al menos dos toques a la misma altura.
+#   - Una línea de tendencia se traza con dos puntos, pero solo vale desde el TERCER toque, y no puede
+#     atravesar el precio.
+#   - Un doble techo viene de una subida previa, separa los dos techos al menos un mes y solo existe
+#     cuando el precio cierra por debajo del valle que los separa. El doble suelo, al revés.
+#   - Rompe un CIERRE al otro lado con un 1% de margen.
+# (Hasta enero de 2027 bastaban dos picos seguidos cualesquiera: salían líneas que nadie dibujaría, y se
+# llamaba «resistencia» a rectas inclinadas.)
+ATR_GIRO = 3.0        # retroceso que confirma un giro, en ATR
+ATR_TOQUE = 0.75      # lo que puede desviarse un toque de su línea
+MARGEN = 0.01         # cierre al otro lado
+MEMORIA = 250         # velas que dura viva una línea sin volver a tocarla
+SEPARA = 20           # velas mínimas entre los dos techos, y de extremo a extremo de un nivel
 
 
-def detectar(h, l, c, **kw):
-    """Lista de eventos (idx_ruptura, tipo, direccion)."""
-    return [(j, tipo, d) for tipo, d, _a, _b, j, _n in _rupturas(h, l, c, **kw)]
+def _atr(h, l, c, n=20):
+    prev = np.r_[c[0], c[:-1]]
+    tr = np.maximum(h, prev) - np.minimum(l, prev)
+    return pd.Series(tr).rolling(n, min_periods=5).mean().bfill().values
 
 
-def detectar_geom(h, l, c, **kw):
-    """Como detectar(), pero con la geometría (en índices de vela) para dibujarla."""
-    out = []
-    for tipo, d, a, b, j, nivel in _rupturas(h, l, c, **kw):
-        nombre, _dd, color = FIGURAS[tipo]
-        fin = {"k": "break", "x": int(j), "y": float(c[j])}
-        if tipo.startswith("doble"):
-            v = h if tipo == "doble_techo" else l
-            trazos = [{"k": "pico", "x": int(a), "y": float(v[a])},
-                      {"k": "pico", "x": int(b), "y": float(v[b])},
-                      {"k": "hline", "y": nivel, "x0": int(a), "x1": int(j)}, fin]
-        else:
-            v = h if d > 0 else l
-            trazos = [{"k": "line", "x0": int(a), "y0": float(v[a]), "x1": int(j), "y1": nivel}, fin]
-        out.append({"tipo": tipo, "nombre": nombre, "color": color, "dir": d, "break": int(j),
-                    "trazos": trazos})
+def giros(h, l, c, atr=None, mult=ATR_GIRO):
+    """Techos y suelos con entidad: [(vela, precio, +1 techo / -1 suelo, vela en que se confirma)]."""
+    atr = _atr(h, l, c) if atr is None else atr
+    out, n = [], len(c)
+    if n < 10:
+        return out
+    sube, ih, il = None, 0, 0
+    for j in range(1, n):
+        if sube is not False and h[j] >= h[ih]:
+            ih = j
+        if sube is not True and l[j] <= l[il]:
+            il = j
+        if sube is not False and j > ih and h[ih] - c[j] >= mult * atr[j]:
+            out.append((ih, float(h[ih]), 1, j))
+            sube, il = False, ih + 1 + int(np.argmin(l[ih + 1:j + 1]))
+        elif sube is not True and j > il and c[j] - l[il] >= mult * atr[j]:
+            out.append((il, float(l[il]), -1, j))
+            sube, ih = True, il + 1 + int(np.argmax(h[il + 1:j + 1]))
     return out
 
 
-def _exportar_ticker(O, H, L, C, fechas=None, n_velas=160, max_figs=5, umbral_fuerza=40):
-    """Últimas n_velas (OHLC) + figuras DECISIVAS visibles, reindexadas a la ventana.
-    Solo figuras con fuerza suficiente, una por ruptura (la más fuerte) y limitadas,
-    para que el gráfico se lea en vez de llenarse de líneas débiles solapadas."""
-    n = len(C); s = max(0, n - n_velas)
-    velas = [[round(float(O[i]), 2), round(float(H[i]), 2),
-              round(float(L[i]), 2), round(float(C[i]), 2)] for i in range(s, n)]
-    etiquetas = list(fechas[s:n]) if fechas is not None else None
+def _rupturas(h, l, c, separa=SEPARA, memoria=MEMORIA, vivas=None):
+    """Recorre las velas en orden y va soltando figuras completas: dicts con tipo, dir, vela de ruptura y
+    geometría. Si se pasa la lista `vivas`, deja en ella los niveles y líneas aún sin romper."""
+    h, l, c = (np.asarray(x, float) for x in (h, l, c))
+    atr, n = _atr(h, l, c), len(c)
+    por_vela = {}
+    for g in giros(h, l, c, atr):
+        por_vela.setdefault(g[3], []).append(g)
+    hist = {1: [], -1: []}                    # giros confirmados de cada lado
+    niveles, lineas, dobles = [], [], []
+    for j in range(n):
+        for (i, p, lado, _conf) in por_vela.get(j, []):
+            tol = ATR_TOQUE * atr[i]
+            # niveles horizontales: el giro se une a uno vivo a su altura, o abre otro
+            mio = [v for v in niveles if v["lado"] == lado and abs(v["y"] - p) <= tol]
+            if mio:
+                v = min(mio, key=lambda v: abs(v["y"] - p))
+                v["toques"].append((i, p))
+                v["y"] = float(np.mean([y for _, y in v["toques"]]))
+            else:
+                niveles.append({"lado": lado, "y": p, "toques": [(i, p)]})
+            # líneas de tendencia: suelos crecientes o techos decrecientes, con tercer toque
+            for r in lineas:
+                if r["lado"] == lado and abs(r["y0"] + r["m"] * (i - r["x0"]) - p) <= tol:
+                    r["toques"].append((i, p))
+            previos = [g for g in hist[lado] if i - g[0] <= memoria][-6:]
+            mejor = None
+            for a in range(len(previos)):
+                for b in range(a + 1, len(previos)):
+                    (x0, y0), (x1, y1) = previos[a], previos[b]
+                    m = (y1 - y0) / (x1 - x0)
+                    if m * lado >= 0 or i - x0 < 1.5 * separa or abs(m) * (i - x0) < ATR_GIRO * atr[i]:
+                        continue                # mal inclinada, demasiado corta o casi horizontal
+                    if abs(y0 + m * (i - x0) - p) > tol:
+                        continue
+                    t = np.arange(x0, j + 1)
+                    recta = y0 + m * (t - x0)
+                    fuera = (h[t] - recta) if lado > 0 else (recta - l[t])
+                    if fuera.max() > ATR_TOQUE * atr[i] * 1.5:
+                        continue                # atraviesa el precio
+                    if mejor is None or x0 < mejor["x0"]:
+                        mejor = {"lado": lado, "x0": x0, "y0": y0, "m": m, "toques": [(x0, y0), (x1, y1), (i, p)]}
+            if mejor and not any(r["lado"] == lado and r["x0"] == mejor["x0"] and abs(r["m"] - mejor["m"]) < 1e-9 for r in lineas):
+                lineas = [r for r in lineas if r["lado"] != lado or len(r["toques"]) > 3] + [mejor]
+            # doble techo o suelo
+            if hist[lado]:
+                x0, y0 = hist[lado][-1]
+                ini = max(0, x0 - 3 * separa)
+                previa = (y0 - l[ini:x0 + 1].min()) if lado > 0 else (h[ini:x0 + 1].max() - y0)
+                extremo = y0 >= h[ini:x0 + 1].max() if lado > 0 else y0 <= l[ini:x0 + 1].min()
+                if separa <= i - x0 <= 6.5 * separa and abs(p - y0) / y0 <= 0.03 and extremo and previa >= 5 * atr[x0]:
+                    tramo = l[x0:i + 1] if lado > 0 else h[x0:i + 1]
+                    v = x0 + int(np.argmin(tramo) if lado > 0 else np.argmax(tramo))
+                    dobles.append({"lado": lado, "a": (x0, y0), "v": (v, float(l[v] if lado > 0 else h[v])), "b": (i, p), "hasta": j + 3 * separa})
+            hist[lado].append((i, p))
+        # ¿qué rompe esta vela?
+        quedan = []
+        for v in niveles:
+            tope = (max if v["lado"] > 0 else min)(y for _, y in v["toques"])
+            if (c[j] - tope * (1 + MARGEN * v["lado"])) * v["lado"] > 0:
+                if len(v["toques"]) >= 2 and v["toques"][-1][0] - v["toques"][0][0] >= separa:
+                    yield {"tipo": "ruptura_resistencia" if v["lado"] > 0 else "ruptura_soporte", "dir": v["lado"], "j": j,
+                           "y": v["y"], "toques": v["toques"]}
+            elif j - v["toques"][-1][0] <= memoria:
+                quedan.append(v)
+        niveles = quedan
+        rotas = [r for r in lineas if (c[j] - (r["y0"] + r["m"] * (j - r["x0"])) * (1 + MARGEN * r["lado"])) * r["lado"] > 0]
+        if rotas:
+            lineas = [r for r in lineas if r not in rotas]
+            for lado in {r["lado"] for r in rotas}:
+                r = max((r for r in rotas if r["lado"] == lado), key=lambda r: (len(r["toques"]), -r["x0"]))
+                yield {"tipo": "ruptura_tendencia_bajista" if lado > 0 else "ruptura_tendencia_alcista", "dir": lado, "j": j,
+                       "x0": r["x0"], "y0": r["y0"], "y1": float(r["y0"] + r["m"] * (j - r["x0"])), "toques": r["toques"]}
+        lineas = [r for r in lineas if j - r["toques"][-1][0] <= memoria]
+        sigue = []
+        for d in dobles:
+            s_, cuello = d["lado"], d["v"][1]
+            if (c[j] - cuello * (1 - MARGEN * s_)) * s_ < 0:
+                yield {"tipo": "doble_techo" if s_ > 0 else "doble_suelo", "dir": -s_, "j": j, "y": cuello,
+                       "puntos": [d["a"], d["v"], d["b"]]}
+            elif j <= d["hasta"] and (c[j] - max(d["a"][1] * s_, d["b"][1] * s_) * s_ * (1 + MARGEN * s_)) * s_ <= 0:
+                sigue.append(d)
+        dobles = sigue
+    if vivas is not None:
+        vivas += [v for v in niveles if len(v["toques"]) >= 2 and v["toques"][-1][0] - v["toques"][0][0] >= separa] + lineas
 
-    # una figura por barra de ruptura: nos quedamos con la más fuerte
-    mejor = {}
-    for f in detectar_geom(H, L, C):
-        j = f["break"]
-        if j < s:
+
+def detectar(h, l, c, **kw):
+    """Lista de eventos (vela de ruptura, tipo, dirección)."""
+    return [(f["j"], f["tipo"], f["dir"]) for f in _rupturas(h, l, c, **kw)]
+
+
+def _trazos(f, c):
+    """Geometría de una figura para dibujarla."""
+    fin = {"k": "rompe", "x": int(f["j"]), "y": float(c[f["j"]]), "dir": int(f["dir"])}
+    toques = [{"k": "toque", "x": int(x), "y": float(y)} for x, y in f.get("toques", [])]
+    if "puntos" in f:
+        pts = [*f["puntos"], (f["j"], float(c[f["j"]]))]
+        return [{"k": "poli", "p": [[int(x), float(y)] for x, y in pts]},
+                {"k": "nivel", "x0": int(f["puntos"][1][0]), "x1": int(f["j"]), "y": float(f["y"])}, fin]
+    if "x0" in f:
+        return [{"k": "linea", "x0": int(f["x0"]), "y0": float(f["y0"]), "x1": int(f["j"]), "y1": float(f["y1"])}, *toques, fin]
+    return [{"k": "nivel", "x0": int(f["toques"][0][0]), "x1": int(f["j"]), "y": float(f["y"])}, *toques, fin]
+
+
+def detectar_geom(h, l, c, **kw):
+    """Como detectar(), con la geometría (en índices de vela) para dibujarla."""
+    return [{"tipo": f["tipo"], "nombre": FIGURAS[f["tipo"]][0], "color": FIGURAS[f["tipo"]][2], "dir": f["dir"],
+             "break": int(f["j"]), "toques": len(f.get("toques", [])), "trazos": _trazos(f, c)} for f in _rupturas(h, l, c, **kw)]
+
+
+PRIORIDAD = {"doble_techo": 3, "doble_suelo": 3, "ruptura_tendencia_alcista": 2, "ruptura_tendencia_bajista": 2}
+
+
+def _mueve(t, s):
+    """Traslada un trazo `s` velas a la izquierda y redondea los precios."""
+    t = dict(t)
+    for k in ("x", "x0", "x1"):
+        if k in t:
+            t[k] = int(t[k]) - s
+    for k in ("y", "y0", "y1"):
+        if k in t:
+            t[k] = round(float(t[k]), 2)
+    if "p" in t:
+        t["p"] = [[int(x) - s, round(float(y), 2)] for x, y in t["p"]]
+    return t
+
+
+def _inicio(f):
+    return min(min((t[k] for k in ("x", "x0") if k in t), default=t["p"][0][0] if "p" in t else 0) for t in f["trazos"])
+
+
+def _exportar_ticker(O, H, L, C, fechas=None, n_velas=250, max_figs=4, lejos=0.15, **kw):
+    """Lo que se dibuja en el visor: las últimas velas, las figuras completas más recientes que caben
+    enteras en la ventana (una por ruptura) y los niveles y líneas que siguen vivos cerca del precio."""
+    O, H, L, C = (np.asarray(x, float) for x in (O, H, L, C))
+    n = len(C)
+    s = max(0, n - n_velas)
+    vivas, figs = [], {}
+    for f in _rupturas(H, L, C, vivas=vivas, **kw):
+        g = {"tipo": f["tipo"], "nombre": FIGURAS[f["tipo"]][0], "color": FIGURAS[f["tipo"]][2], "dir": f["dir"],
+             "break": int(f["j"]), "toques": len(f.get("toques", [])), "trazos": _trazos(f, C)}
+        if _inicio(g) < s:
             continue
-        fz = fuerza_figura(H, L, C, j)
-        if fz < umbral_fuerza:
-            continue
-        if j not in mejor or fz > mejor[j][0]:
-            mejor[j] = (fz, f)
+        ya = figs.get(g["break"])
+        if ya is None or PRIORIDAD.get(g["tipo"], 1) > PRIORIDAD.get(ya["tipo"], 1):
+            figs[g["break"]] = g
+    out = [{**g, "break": g["break"] - s, "trazos": [_mueve(t, s) for t in g["trazos"]]}
+           for g in sorted(figs.values(), key=lambda g: g["break"])[-max_figs:]]
+    # lo que sigue vivo a menos de un 15% del precio: la resistencia y el soporte más cercanos y la línea de
+    # tendencia con más toques de cada lado. Un nivel más lejano no dice nada hoy y aplasta el dibujo.
+    vig, ult = [], n - 1
+    for lado, nombre in ((1, "Resistencia"), (-1, "Soporte")):
+        cerca = [v for v in vivas if "m" not in v and v["lado"] == lado and v["toques"][0][0] >= s and abs(v["y"] / C[-1] - 1) <= lejos]
+        if cerca:
+            v = min(cerca, key=lambda v: abs(v["y"] - C[-1]))
+            vig.append({"nombre": nombre, "nivel": round(v["y"], 2), "toques": len(v["toques"]), "trazos": [_mueve(t, s) for t in (
+                {"k": "nivel", "x0": v["toques"][0][0], "x1": ult, "y": v["y"]}, *({"k": "toque", "x": x, "y": y} for x, y in v["toques"]))]})
+        lin = [v for v in vivas if "m" in v and v["lado"] == lado and v["x0"] >= s and abs((v["y0"] + v["m"] * (ult - v["x0"])) / C[-1] - 1) <= lejos]
+        if lin:
+            v = max(lin, key=lambda v: (len(v["toques"]), -v["x0"]))
+            y1 = v["y0"] + v["m"] * (ult - v["x0"])
+            vig.append({"nombre": "Línea bajista" if lado > 0 else "Línea alcista", "nivel": round(float(y1), 2), "toques": len(v["toques"]),
+                        "trazos": [_mueve(t, s) for t in ({"k": "linea", "x0": v["x0"], "y0": v["y0"], "x1": ult, "y1": y1},
+                                                          *({"k": "toque", "x": x, "y": y} for x, y in v["toques"]))]})
+    return {"velas": [[round(float(x[i]), 2) for x in (O, H, L, C)] for i in range(s, n)],
+            "fechas": list(fechas[s:n]) if fechas is not None else None, "figuras": out, "vigentes": vig}
 
-    seleccion = sorted(mejor.values(), key=lambda x: -x[0])[:max_figs]
-    out = []
-    for fz, f in seleccion:
-        tr = []
-        for t in f["trazos"]:
-            t = dict(t)
-            for kx in ("x", "x0", "x1"):
-                if kx in t:
-                    t[kx] = int(t[kx] - s)
-            for ky in ("y", "y0", "y1"):
-                if ky in t:
-                    t[ky] = round(float(t[ky]), 2)
-            tr.append(t)
-        out.append({"tipo": f["tipo"], "nombre": f["nombre"], "color": f["color"],
-                    "dir": f["dir"], "break": int(f["break"] - s), "fuerza": int(fz), "trazos": tr})
-    out.sort(key=lambda x: x["break"])
-    return {"velas": velas, "fechas": etiquetas, "figuras": out}
 
-
-# --------------------------- compresión (squeeze) + fuerza ---------------------------
+# --------------------------- compresión (squeeze) ---------------------------
 def _ratio_compresion(h, l, c, corto=10, largo=50):
     """Rango medio reciente (corto) / rango medio normal (largo). <1 = contraído."""
     tr = np.maximum(np.asarray(h, float) - np.asarray(l, float), 1e-9)
@@ -193,35 +294,6 @@ def eventos_compresion(h, l, c, corto=10, largo=50, thr=0.55, buf=0.005, win=40)
                 break
         i = fin + 1
     return ev
-
-
-def radar_compresion(h, l, c, corto=10, largo=50, thr=0.60):
-    """Estado ACTUAL: si el valor está fuertemente comprimido y aún DENTRO del rango
-    (sin haber roto), devuelve su fuerza (0-100). Si no, None."""
-    h = np.asarray(h, float); l = np.asarray(l, float); c = np.asarray(c, float)
-    if len(c) < largo + corto:
-        return None
-    ratio = _ratio_compresion(h, l, c, corto, largo)
-    if len(ratio) == 0 or not np.isfinite(ratio[-1]):
-        return None
-    r = float(ratio[-1])
-    box_hi = float(np.max(h[-corto:])); box_lo = float(np.min(l[-corto:]))
-    if r >= thr or not (box_lo <= c[-1] <= box_hi):
-        return None
-    return {"fuerza": round(min(100.0, 100.0 * (1.0 - r))), "ratio": round(r, 2),
-            "box_hi": round(box_hi, 2), "box_lo": round(box_lo, 2)}
-
-
-def fuerza_figura(h, l, c, i, lookback=20):
-    """Decisión de la ruptura: tamaño del movimiento del día frente al ATR reciente (0-100)."""
-    h = np.asarray(h, float); l = np.asarray(l, float); c = np.asarray(c, float)
-    if i <= 0:
-        return 0.0
-    j0 = max(0, i - lookback)
-    atr = float(np.nanmean(np.maximum(h[j0:i + 1] - l[j0:i + 1], 1e-9)))
-    if atr <= 0:
-        return 0.0
-    return float(min(100.0, round(100.0 * abs(c[i] - c[i - 1]) / (3.0 * atr))))
 
 
 # --------------------------- datos ---------------------------
@@ -347,12 +419,17 @@ def backtest_figuras(sintetico=False, n_tickers=60, anos=10, intradia=False, men
         tipo_txt_fmt = "Chartismo · event study · {u} valores · backtest %d años" % anos
         intro_extra = ""
 
+    kw = {"separa": 4, "memoria": 60} if mensual else {}      # en velas mensuales, 20 velas serían casi dos años
+    nombres = {}
+    if graf is not None and not sintetico:
+        import escaner
+        nombres = {t: escaner.corto(n) for t, n, _s in escaner.tabla_sp500()}
     est = es.EstudioEventos(hz)
     try:
         for _tk, (O, H, L, C, fechas, orden) in fuente:
             H = np.asarray(H, float); L = np.asarray(L, float); C = np.asarray(C, float)
             try:
-                ev = detectar(H, L, C) + eventos_compresion(H, L, C)
+                ev = detectar(H, L, C, **kw) + eventos_compresion(H, L, C)
             except Exception:
                 continue
             por_tipo = {}
@@ -361,7 +438,7 @@ def backtest_figuras(sintetico=False, n_tickers=60, anos=10, intradia=False, men
             est.añade(_tk, orden, C, por_tipo)
             if graf is not None:
                 try:
-                    graf[_tk] = _exportar_ticker(np.asarray(O, float), H, L, C, fechas)
+                    graf[_tk] = {"nombre": nombres.get(_tk, _tk), **_exportar_ticker(O, H, L, C, fechas, lejos=0.40 if mensual else 0.15, **kw)}
                 except Exception:
                     pass
     except Exception as e:
@@ -378,7 +455,13 @@ def backtest_figuras(sintetico=False, n_tickers=60, anos=10, intradia=False, men
             figuras.append({"tipo": tipo, "nombre": nombre, "color": color,
                             "n_eventos": est.n_eventos(tipo), "puntos": pts})
     if not figuras:
-        return None
+        if not usados:
+            return None
+        n = sum(est.n_eventos(t) for t in FIGURAS)
+        return {"id": id_exp, "etiqueta": etiqueta, "tipo": tipo_txt_fmt.format(u=usados), "modelo": "figuras",
+                "sin_datos": True, "sin_datos_txt": (
+                    f"Con las reglas de los manuales solo aparecen {n} figuras completas en {usados} valores, menos de 30 de "
+                    "cada tipo. No bastan para medir nada.")}
     n_celdas, favor, contra = es.cerrar_lote(figuras)
     return {
         "id": id_exp,
@@ -397,8 +480,9 @@ def backtest_figuras(sintetico=False, n_tickers=60, anos=10, intradia=False, men
         "nota_fdr": (f"Se han evaluado {n_celdas} combinaciones figura×horizonte. Corrigiendo "
                      f"por haber hecho tantas (Benjamini-Hochberg, FDR 10%), <b>{favor}</b> quedan a favor "
                      f"de la figura y <b>{contra}</b> en su contra."),
-        "nota": ("Estudio de eventos histórico con reglas reproducibles. Una figura solo cuenta cuando su "
-                 "último pivote ya está confirmado (cinco velas después): antes no era operable. La "
+        "nota": ("Las reglas son las de los manuales (Murphy): soporte y resistencia horizontales con dos toques o más, "
+                 "líneas de tendencia con tres, un mes entre los dos techos y un cierre al otro lado con un 1% de margen. "
+                 "Cada giro cuenta desde el día en que se confirma, no desde el día en que ocurrió. La "
                  "significancia se mide por fechas y tramos de calendario, no por señales sueltas: varias "
                  "acciones que rompen el mismo día son casi un solo "
                  "dato. Universo: miembros ACTUALES del S&P 500, con el sesgo de supervivencia que eso "

@@ -5,8 +5,7 @@ escaner.py — Registro diario de compras KONCORDE V3 en el S&P 500.
 ==================================================================
 Calcula el indicador (Blai5, con el régimen de Fosback) en la última sesión y apunta cada
 compra nueva en senales_log.csv, para medir a futuro si funciona sin sesgo de supervivencia.
-No avisa a nadie: la señal no ha demostrado ventaja y su resultado se resume una vez al mes
-(novedades.py).
+No avisa a nadie: la señal no ha demostrado ventaja. Su resultado se ve en la web.
 
     python escaner.py              ensayo: calcula e imprime
     python escaner.py --guardar    apunta las compras nuevas
@@ -14,6 +13,7 @@ NO es asesoramiento financiero.
 """
 
 import argparse
+import functools
 import logging
 import sys
 
@@ -29,6 +29,7 @@ except ImportError:
     sys.exit("Falta yfinance. Instala con: pip install yfinance pandas numpy")
 
 LOG_CSV = "senales_log.csv"
+ORIGINAL = "fórmula de Blai5"      # columna «origen»: las anteriores son de la variante propia
 
 # NASDAQ-100 (lista de partida; los componentes cambian con el tiempo).
 NASDAQ100 = [
@@ -61,26 +62,34 @@ SP500_FALLBACK = NASDAQ100 + [
 ]
 
 
-def obtener_sp500():
-    """Obtiene la lista actualizada del S&P 500 desde Wikipedia.
-    Si falla (p. ej. sin red o Wikipedia caida), devuelve la lista de respaldo."""
+def corto(nombre):
+    """«Alphabet Inc. (Class A)» -> «Alphabet»."""
+    import re
+    nombre = re.sub(r"\s*\(.*?\)", "", nombre)
+    return re.sub(r",?\s+(Inc\.?|Corporation|Corp\.?|Company|Co\.?|plc|PLC|Ltd\.?|Limited|N\.V\.|S\.A\.|& Co\.?|Group|Holdings?)$", "", nombre).strip()
+
+
+@functools.lru_cache(maxsize=1)          # una sola petición a Wikipedia por ejecución
+def tabla_sp500():
+    """[(ticker, nombre, sector)] del S&P 500 según Wikipedia. Si falla, la lista de respaldo, sin nombres."""
     url = "https://en.wikipedia.org/wiki/List_of_S%26P_500_companies"
     try:
         import io
         import requests
-        headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
-        html = requests.get(url, headers=headers, timeout=30).text
-        tablas = pd.read_html(io.StringIO(html))
-        # yfinance usa "-" en vez de "." para acciones de clase (BRK.B -> BRK-B).
-        tickers = (tablas[0]["Symbol"].astype(str)
-                   .str.replace(".", "-", regex=False).tolist())
-        if len(tickers) > 400:
-            print(f" Lista S&P 500 obtenida de Wikipedia: {len(tickers)} valores.")
-            return tickers
+        r = requests.get(url, headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}, timeout=30)
+        r.raise_for_status()
+        t = next(x for x in pd.read_html(io.StringIO(r.text)) if "Symbol" in x.columns and "Security" in x.columns)
+        # yfinance usa "-" en vez de "." para las acciones de clase (BRK.B -> BRK-B)
+        filas = [(str(a).replace(".", "-"), str(b), str(c)) for a, b, c in zip(t["Symbol"], t["Security"], t["GICS Sector"])]
+        if len(filas) > 400:
+            return filas
     except Exception as e:
         print(f" No se pudo obtener la lista de Wikipedia ({e}). Usando respaldo.")
-    print(f" Usando lista de respaldo: {len(SP500_FALLBACK)} valores.")
-    return SP500_FALLBACK
+    return [(t, t, "") for t in SP500_FALLBACK]
+
+
+def obtener_sp500():
+    return [t for t, _n, _s in tabla_sp500()]
 
 
 # --------------------------- Indicadores --------------------------- #
@@ -115,18 +124,35 @@ def nvi_pvi(c, v):
     return nvi, pvi
 
 
-def koncorde(df):
+def koncorde_propio(df):
+    """La variante que se registró entre junio y diciembre de 2026. NO es el KONCORDE de Blai5: cambiaba los
+    pesos, usaba medias de 9 en vez de 15 y no suavizaba el estocástico. Se conserva solo para cerrar y medir
+    con su propia regla las señales que dio."""
     h, l, c, v = df["High"], df["Low"], df["Close"], df["Volume"]
     marron = (rsi(c) + mfi(h, l, c, v) + stoch_k(h, l, c) + boll_pct(c)) / 4.0 - 50.0
-    media = marron.ewm(span=15, adjust=False).mean()
-    nvi, pvi = nvi_pvi(c, v)
-    nvim, pvim = nvi.ewm(span=9, adjust=False).mean(), pvi.ewm(span=9, adjust=False).mean()
-    w = 90
-    azul = (nvi - nvim) * 100 / (nvim.rolling(w).max() - nvim.rolling(w).min()).replace(0, np.nan)
-    verde = (pvi - pvim) * 100 / (pvim.rolling(w).max() - pvim.rolling(w).min()).replace(0, np.nan)
-    out = df.copy()
-    out["azul"], out["verde"], out["marron"], out["media"] = azul, verde, marron, media
+    return _con_volumen(df, marron, marron.ewm(span=15, adjust=False).mean(), 9)
+
+
+def koncorde(df):
+    """KONCORDE de Blai5, con sus periodos: RSI 14 y Bollinger 25 sobre el precio medio de la vela, MFI 14,
+    estocástico 21 suavizado 3, y medias de 15. marrón = (RSI + MFI + Bollinger + estocástico/3) / 2."""
+    h, l, c, v = df["High"], df["Low"], df["Close"], df["Volume"]
+    tp = (df["Open"] + h + l + c) / 4.0
+    estoc = (100 * (tp - l.rolling(21).min()) / (h.rolling(21).max() - l.rolling(21).min()).replace(0, np.nan)).rolling(3).mean()
+    boll = (tp - tp.rolling(25).mean()) / (4 * tp.rolling(25).std(ddof=0)).replace(0, np.nan) * 100      # ancho = 2 x 2 desviaciones
+    marron = (rsi(tp) + mfi(h, l, c, v) + boll + estoc / 3.0) / 2.0
+    out = _con_volumen(df, marron, marron.ewm(span=15, adjust=False).mean(), 15)
+    out["verde"] = out["verde"] + marron
     return out
+
+
+def _con_volumen(df, marron, media, m, w=90):
+    """Añade las curvas de volumen: azul (NVI, manos fuertes) y verde (PVI, manos débiles)."""
+    nvi, pvi = nvi_pvi(df["Close"], df["Volume"])
+    def osc(x):
+        s = x.ewm(span=m, adjust=False).mean()
+        return (x - s) * 100 / (s.rolling(w).max() - s.rolling(w).min()).replace(0, np.nan)
+    return df.assign(azul=osc(nvi), verde=osc(pvi), marron=marron, media=media)
 
 
 # --------------------------- Régimen Fosback --------------------------- #
@@ -148,7 +174,7 @@ def registrar(senales):
     nuevas = [s for s in senales if (s["ticker"], s["fecha"]) not in ya]
     avisos.anexar(LOG_CSV, ["ticker", "fecha", "precio", "azul", "verde", "registrado", "origen"],
                   [[s["ticker"], s["fecha"], f"{s['precio']:.4f}", f"{s['azul']:.2f}", f"{s['verde']:.2f}",
-                    avisos.ahora(), "escáner"] for s in nuevas])
+                    avisos.ahora(), ORIGINAL] for s in nuevas])
     return nuevas
 
 

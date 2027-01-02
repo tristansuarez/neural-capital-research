@@ -436,7 +436,7 @@ def detalle(bloques):
     """Razón económica de cada estrategia. Las cifras van en la tabla, no repetidas aquí."""
     return "".join(
         f"<div class='vf-row'><span class='dot' style='background:{b['color']}'></span>"
-        f"<b>{b['nombre']}</b></div><div class='ch-sub' style='margin:4px 0 12px 18px'>"
+        f"<b>{b['nombre']}</b></div><div class='ch-sub' style='margin:2px 0 0'>"
         f"{b['razon']}</div>" for b in bloques)
 
 

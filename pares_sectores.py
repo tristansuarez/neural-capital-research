@@ -21,6 +21,7 @@ import numpy as np
 import pandas as pd
 
 import estadistica as es
+from horizonte import z_par
 
 SECTORES = {
     "XLE": "Energía", "XLF": "Financiero", "XLK": "Tecnología", "XLV": "Salud",
@@ -152,12 +153,7 @@ def evaluar_pares_sectores(sintetico=False):
     n_ev = 0
     for (a, b), _p in cointegrados:
         la, lb_ = np.log(px[a].values), np.log(px[b].values)
-        cov = pd.Series(la).rolling(LB).cov(pd.Series(lb_))
-        var = pd.Series(lb_).rolling(LB).var()
-        beta = (cov / var).values
-        spread = la - beta * lb_
-        s = pd.Series(spread)
-        z = ((s - s.rolling(LB).mean()) / s.rolling(LB).std()).values
+        beta, z = z_par(la, lb_, LB)
         n = len(z); last = -10 ** 9
         for t in range(LB, n):
             if np.isfinite(z[t]) and abs(z[t]) >= Z_ENTRY and (t - last) >= GAP:

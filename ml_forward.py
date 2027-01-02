@@ -249,11 +249,11 @@ def evaluar_ml(sintetico=False):
     okm = np.isfinite(mom)
     if okm.sum() >= 20:
         ex_mom = (mom[okm] - bh[okm]) * 100.0
-        m_mm, _i3, p_mm = _boot(ex_mom)
+        m_mm = _boot(ex_mom)[0]
         dif = (ml[okm] - mom[okm]) * 100.0
-        m_df, ic_df, p_df = _boot(dif)
+        m_df, _i4, p_df = _boot(dif)
     else:
-        m_mm = p_mm = m_df = p_df = float('nan'); ic_df = None
+        m_mm = m_df = p_df = float("nan")
 
     tort = (
         "<br><br><b>Pruebas de robustez (un artefacto no las supera):</b>"

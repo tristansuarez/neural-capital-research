@@ -1,7 +1,7 @@
 """
 implied_vol.py — GARCH vs volatilidad IMPLÍCITA del mercado (VIX / GVZ).
 =======================================================================
-¿Tu GARCH bate al MERCADO, no solo al modelo ingenuo? El mercado ya pone precio a
+¿Tu GARCH bate al MERCADO, no solo a una media sencilla? El mercado ya pone precio a
 la volatilidad futura vía la implícita (VIX para el S&P 500, GVZ para el oro).
 Aquí comparamos, fuera de muestra:
   - implícita : lo que el mercado espera (VIX/GVZ, % anualizado)
@@ -89,31 +89,6 @@ def _garch_forecast(ret_pct, train=TRAIN, refit=REFIT, h=H):
     return pd.Series(fc, index=ret_pct.index)
 
 
-def alarma(prev, salto=1.6, dias=15, ventana=756):
-    """Cuándo la previsión a un mes salta de verdad: está entre el 10% más alto de los últimos tres
-    años y es al menos 1,6 veces la mínima de las 15 sesiones anteriores. Se da por terminada al
-    volver a la mediana. Reproducida día a día entre 2015 y 2026 da 2,5 avisos al año en el S&P 500,
-    contando saltos y finales, y uno cada cuatro años en el oro. De aquí salen los avisos de novedades.py."""
-    f = prev.dropna()
-    if len(f) < 300:
-        return None
-    alto = f.rolling(ventana, min_periods=252).quantile(0.90)
-    habitual = f.rolling(ventana, min_periods=252).median()
-    minimo = f.rolling(dias + 1, min_periods=1).min()
-    saltos = f.index[(f >= alto) & (f >= salto * minimo)]
-    # el PRIMER día del episodio: el último salto que llega tras haber estado en calma
-    inicio, dentro = None, False
-    for d in f.index[f.index.isin(saltos) | (f <= habitual).values]:
-        if f[d] <= habitual[d]:
-            dentro = False
-        elif not dentro:
-            inicio, dentro = d, True
-    return {"fecha": f.index[-1].strftime("%Y-%m-%d"), "valor": round(float(f.iloc[-1]), 1),
-            "habitual": round(float(habitual.iloc[-1]), 1),
-            "salto": inicio.strftime("%Y-%m-%d") if inicio is not None else None,
-            "antes": round(float(minimo[inicio]), 1) if inicio is not None else None}
-
-
 def evaluar_vol_implicita(cfg, sintetico=False):
     activo = cfg["activo"]
     if sintetico:
@@ -185,7 +160,6 @@ def evaluar_vol_implicita(cfg, sintetico=False):
             {"k": "Días evaluados", "v": str(len(df)), "tono": ""},
         ],
         "diagnostico": {},
-        "alarma": alarma(prev),
         "curva": curva,
         "curva2": {"nombre": "Vender vol siempre (prima)", "datos": curva2},
         "curva_color": cfg["color"],

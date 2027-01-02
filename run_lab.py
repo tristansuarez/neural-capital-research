@@ -11,7 +11,7 @@ global. Con una sola no basta: los aciertos claros de un lote (la volatilidad) a
 el liston de los demas.
 
 Uso:
-    python run_lab.py              # datos reales (Yahoo/Stooq)
+    python run_lab.py              # datos reales (Yahoo)
     python run_lab.py --sintetico  # datos sinteticos, para probar sin red
 """
 

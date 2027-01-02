@@ -12,16 +12,20 @@ Como se mide, con honestidad y fuera de muestra:
   - Walk-forward: se ajusta el GARCH sobre el pasado, se preve la varianza de manana,
     se avanza en el tiempo y se reajusta cada trimestre. Entre reajustes, los parametros
     quedan fijos y la varianza se actualiza cada dia con el retorno realizado (filtro).
-  - Se compara contra un baseline INGENUO: la volatilidad de los ultimos 21 dias.
+  - Se compara contra la alternativa sencilla que usa la banca desde 1996 (RiskMetrics): una media de
+    los movimientos pasados que pesa mas los ultimos dias, con factor 0,94. No tiene nada que estimar.
   - La metrica de error es la QLIKE (estandar para previsiones de volatilidad).
-  - El titular es cuanto mejora el GARCH el error del ingenuo (%), con su significancia
+  - El titular es cuanto mejora el GARCH el error de esa media (%), con su significancia
     por bootstrap por bloques. Si el intervalo no cruza el cero, la mejora es real.
 
-CORRECCION DE ENERO DE 2027: la «correlacion prevision-realidad» que se publicaba (0,93 en
+CORRECCIONES DE ENERO DE 2027. El rival era la volatilidad de los ultimos 21 dias, medida ademas
+alrededor de la media de esos mismos dias, lo que la dejaba siempre un 5% corta. Las dos cosas
+regalaban ventaja al modelo: en platino, toda. Frente a la media exponencial el GARCH aporta en el
+S&P 500 y casi nada en los metales a un dia vista. Y la «correlacion prevision-realidad» que se publicaba (0,93 en
 oro) comparaba la prevision con la volatilidad de los 21 dias ANTERIORES, es decir, con algo
 que el modelo ya habia visto. Ahora se compara con la de los 21 dias SIGUIENTES, que es lo
-que se intenta prever, y se publica al lado la del modelo ingenuo. El titular (mejora del
-error) nunca tuvo ese problema.
+que se intenta prever, y se publica al lado la de la media sencilla. El titular (mejora del
+error) no tenia ese problema.
 
 NO es asesoramiento financiero.
 """
@@ -36,7 +40,8 @@ import data
 import estadistica as es
 
 ANNUAL = float(np.sqrt(252))
-NAIVE_WIN = 21          # ventana del baseline ingenuo (vol. reciente)
+LAMBDA = 0.94           # RiskMetrics (1996): peso de la media exponencial, fijo
+MES = 21                # «repetir el último mes», la comparación que se da como contexto
 REFIT_GARCH = 63        # reajustar el GARCH cada ~trimestre (estable, mas rapido)
 ACTIVO = "oro"
 
@@ -114,13 +119,17 @@ def evaluar_garch(sintetico=False, activo="oro"):
     if n < train + 100:
         return _sin_datos("No hay suficiente histórico para evaluar el GARCH todavía.", activo)
 
-    fc_g, fc_n, rv_real, ev_idx = [], [], [], []
+    fc_g, fc_n, fc_m, rv_real = [], [], [], []
     HZ_g = {h: [] for h in HORIZONTES_G}   # QLIKE del GARCH por horizonte
-    HZ_n = {h: [] for h in HORIZONTES_G}   # QLIKE del ingenuo por horizonte
-    V21 = []                               # (i, vol prevista, vol ingenua, vol realizada DESPUÉS), a 21 sesiones
+    HZ_n = {h: [] for h in HORIZONTES_G}   # QLIKE de la media exponencial por horizonte
+    V21 = []                               # (i, vol prevista, la de la media exponencial, vol realizada DESPUÉS), a 21 sesiones
     RATIO = {h: [] for h in PREV_H}        # vol_real/vol_prevista por horizonte (calibra bandas)
     omega = alpha = beta = mu = sigma2 = last_r = None
     alpha_beta = None
+    med = float(vals[:60].mean())
+    ew = float(np.var(vals[:60]))
+    for x in vals[:train]:                 # la media exponencial llega rodada al primer día evaluado
+        ew = LAMBDA * ew + (1.0 - LAMBDA) * (x - med) ** 2
     t = train
     while t < n:
         if sigma2 is None or (t - train) % REFIT_GARCH == 0:
@@ -140,10 +149,10 @@ def evaluar_garch(sintetico=False, activo="oro"):
                     continue
         # previsión de varianza para el día t (1 día por delante)
         f_var = omega + alpha * (last_r - mu) ** 2 + beta * sigma2
-        win = vals[t - NAIVE_WIN:t]
-        n_var = float(np.var(win)) if len(win) else f_var       # baseline ingenuo
+        n_var = ew                                               # el rival: no se estima nada
         rv = float((vals[t] - mu) ** 2)                          # varianza realizada del día
-        fc_g.append(f_var); fc_n.append(n_var); rv_real.append(rv); ev_idx.append(t)
+        fc_g.append(f_var); fc_n.append(n_var); rv_real.append(rv)
+        fc_m.append(float(np.mean((vals[t - MES:t] - mu) ** 2)))
         # multi-horizonte: previsión de la varianza MEDIA de los próximos h días
         ab = alpha + beta
         lr = omega / (1.0 - ab) if 0 < ab < 1 else f_var
@@ -156,14 +165,14 @@ def evaluar_garch(sintetico=False, activo="oro"):
             if fc_avg > 0:
                 RATIO[hh].append(np.sqrt(max(real_avg, 0.0)) / np.sqrt(fc_avg))
             if hh in SKILL_SET:
-                naive_avg = float(np.var(vals[t - NAIVE_WIN:t]))   # vol reciente (21d): mismo ingenuo a todo plazo
                 HZ_g[hh].append(_qlike(real_avg, fc_avg))
-                HZ_n[hh].append(_qlike(real_avg, naive_avg))
-                if hh == NAIVE_WIN:
-                    V21.append((t, np.sqrt(fc_avg), np.sqrt(naive_avg), np.sqrt(real_avg)))
+                HZ_n[hh].append(_qlike(real_avg, n_var))       # una media no vuelve a ningún sitio: igual a todo plazo
+                if hh == MES:
+                    V21.append((t, np.sqrt(fc_avg), np.sqrt(n_var), np.sqrt(real_avg)))
         # actualizar el filtro para mañana
         sigma2 = f_var
         last_r = vals[t]
+        ew = LAMBDA * ew + (1.0 - LAMBDA) * (vals[t] - mu) ** 2
         t += 1
 
     if len(fc_g) < 100:
@@ -171,7 +180,8 @@ def evaluar_garch(sintetico=False, activo="oro"):
 
     fc_g = np.array(fc_g); fc_n = np.array(fc_n); rv_real = np.array(rv_real)
     perd_g, perd_n = _qlike(rv_real, fc_g), _qlike(rv_real, fc_n)
-    sig = es.boot_mejora(perd_n, perd_g, bloque=NAIVE_WIN)
+    sig = es.boot_mejora(perd_n, perd_g, bloque=MES)
+    frente_mes = es.boot_mejora(_qlike(rv_real, np.array(fc_m)), perd_g, bloque=MES)["m"]
     mejora = sig["m"]
 
     # prevista para los 21 días siguientes frente a la que de verdad hubo en esos 21 días
@@ -194,13 +204,14 @@ def evaluar_garch(sintetico=False, activo="oro"):
         "metal": activo,
         "color": color,
         "headline": {"valor": round(mejora, 1),
-                     "etiqueta": "Mejora del error de previsión vs modelo ingenuo",
+                     "etiqueta": "Mejora frente a una media que pesa más los últimos días",
                      "sufijo": "%", "decimales": 1},
         "significancia": {"p_valor": sig["p"], "ic90": sig["ic"],
-                          "etiqueta": "mejora vs ingenuo (%)"},
+                          "etiqueta": "mejora del error (%)"},
         "cards": [
             {"k": "Correlación con la volatilidad del mes siguiente", "v": f"{corr:.2f}", "tono": ""},
-            {"k": "La misma, con el modelo ingenuo", "v": f"{corr_n:.2f}", "tono": ""},
+            {"k": "La misma, con la media sencilla", "v": f"{corr_n:.2f}", "tono": ""},
+            {"k": "Mejora frente a repetir el último mes", "v": f"{frente_mes:+.1f}%", "tono": ""},
             {"k": "Persistencia (α+β)", "v": f"{alpha_beta:.2f}", "tono": ""},
             {"k": "Acierta si el mes siguiente será movido o tranquilo", "v": f"{acierto:.0f}%", "tono": ""},
             {"k": "Volatilidad media anual", "v": f"{np.nanmean(vr):.1f}%", "tono": ""},
@@ -219,8 +230,9 @@ def evaluar_garch(sintetico=False, activo="oro"):
                       "el cambio: suele ocurrir al empezar los sustos, no al terminar. La línea de puntos es "
                       "la volatilidad media."),
         "nota": ("Prever la volatilidad no es prever la dirección: esto dice si el precio se moverá mucho, no "
-                 "hacia dónde. Hasta enero de 2027 esta página mostraba una correlación mucho más alta (0,93 "
-                 "en oro) que comparaba la previsión con los 21 días ya pasados; era un error de medida."),
+                 "hacia dónde. El rival es la media exponencial de RiskMetrics (factor 0,94), que no necesita modelo. Hasta "
+                 "enero de 2027 se usaba uno más flojo, la volatilidad del último mes, y la correlación publicada (0,93 "
+                 "en oro) comparaba la previsión con los 21 días ya pasados."),
         "horizonte": _horizonte_garch(HZ_g, HZ_n, alpha_beta),
         "prevision": _prevision_actual(vals, fechas, RATIO, activo),
     }
@@ -273,7 +285,7 @@ def _prevision_actual(vals, fechas, RATIO, activo="oro"):
 
 
 def _horizonte_garch(HZ_g, HZ_n, alpha_beta):
-    """Mejora del error de previsión vs el ingenuo, por horizonte (1d..3 meses)."""
+    """Mejora del error de previsión frente a la media sencilla, por horizonte (1d..3 meses)."""
     puntos = []
     for hh in HORIZONTES_G:
         qg, qn = np.array(HZ_g[hh]), np.array(HZ_n[hh])
@@ -284,19 +296,15 @@ def _horizonte_garch(HZ_g, HZ_n, alpha_beta):
             puntos.append({"h": hh, **es.punto(LABEL_H[hh], b)})
     if not puntos:
         return None
-    crece = puntos[-1]["valor"] > puntos[0]["valor"]
-    tendencia = "crece" if crece else "se reduce"
     return {
         "titulo": "Habilidad del GARCH según el horizonte",
-        "sub": ("Mejora del error de previsión frente al modelo ingenuo (la volatilidad reciente), "
-                "para la volatilidad MEDIA de los próximos N días. Si la barra no toca el cero, el "
-                "GARCH aún aporta a ese plazo."),
+        "sub": ("Cuánto se equivoca menos que la media sencilla al prever la volatilidad MEDIA de los "
+                "próximos días, a cada plazo."),
         "unidad": "%",
         "puntos": puntos,
-        "nota": (f"El baseline ingenuo usa la volatilidad reciente y se queda plano; el GARCH, en "
-                 f"cambio, revierte hacia la volatilidad media de largo plazo. Por eso su ventaja "
-                 f"relativa {tendencia} con el plazo (persistencia {alpha_beta:.2f}): la curva "
-                 f"muestra hasta dónde aporta el modelo."),
+        "nota": (f"La media sencilla supone que todo seguirá como está. El GARCH cuenta con que la volatilidad vuelve "
+                 f"poco a poco a su nivel de siempre (persistencia {alpha_beta:.2f}), y por eso su ventaja, si la hay, "
+                 "aparece en los plazos largos."),
     }
 
 
@@ -321,6 +329,7 @@ def panel_metales(resultados):
             "nombre": NOMBRE_METAL[activo].capitalize(),
             "metal": activo,
             "color": COLOR_METAL[activo],
+            "aporta": (ex.get("significancia") or {}).get("p_valor", 1.0) <= 0.10 and ex["headline"]["valor"] > 0,
             "actual": prev.get("actual"),
             "largo_plazo": prev.get("largo_plazo"),
             "prev": [{"etiqueta": p["etiqueta"], "vol": p["vol"]} for p in pts],

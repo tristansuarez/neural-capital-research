@@ -1,0 +1,36 @@
+name: Qué mirar esta semana
+
+on:
+  workflow_dispatch:
+    inputs:
+      modo:
+        description: 'ensayo: solo imprime · guardar: actualiza la web · enviar: además, lo manda al canal'
+        type: choice
+        options: [ ensayo, guardar, enviar ]
+        default: ensayo
+  schedule:
+    - cron: '43 6 * * 6'        # el sábado por la mañana, con la semana ya cerrada
+
+permissions:
+  contents: write
+
+concurrency:
+  group: radar
+
+jobs:
+  radar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+      TELEGRAM_CHANNEL: ${{ secrets.TELEGRAM_CHANNEL }}
+      MODO: ${{ inputs.modo || 'enviar' }}
+    steps:
+      - uses: actions/checkout@v5
+        with: { ref: main }
+      - uses: actions/setup-python@v6
+        with: { python-version: '3.12', cache: pip }
+      - run: pip install -q -r requirements.txt
+      - run: python radar.py ${{ env.MODO != 'ensayo' && format('--{0}', env.MODO) || '' }}
+      - if: ${{ env.MODO != 'ensayo' }}
+        run: bash .github/publica.sh "Qué mirar esta semana" radar.json radar_log.csv graficos_semana.json

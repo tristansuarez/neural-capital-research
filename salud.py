@@ -34,6 +34,13 @@ def revisar(hoy=None):
     gen = dt.datetime.strptime(doc["generado"][:10], "%Y-%m-%d").date()
     if (hoy - gen).days > 5:
         fallos.append(f"los resultados son del {gen}: el laboratorio lleva días sin publicar")
+    try:
+        with open("radar.json", encoding="utf-8") as fh:
+            radar = dt.date.fromisoformat(json.load(fh)["hasta"])
+        if (hoy - radar).days > 12:
+            fallos.append(f"la lista de la semana es del {radar}: el flujo «Qué mirar esta semana» no está publicando")
+    except Exception as e:
+        fallos.append(f"radar.json no se puede leer: {e}")
     for ruta, cols in LOGS.items():
         if not os.path.exists(ruta):
             fallos.append(f"no existe {ruta}")

@@ -4,10 +4,9 @@ volobjetivo.py — Tres hipótesis nuevas, cada una con su razón previa.
 
   V1. VOLATILIDAD OBJETIVO. Escalar la exposición para mantener la volatilidad de
       la cartera constante: cuando el mercado se agita, reducir; cuando se calma,
-      aumentar. RAZÓN: no requiere predecir dirección, solo volatilidad — y este
-      laboratorio ya demostró que la volatilidad SÍ es predecible (el GARCH bate
-      al modelo ingenuo en los metales y en el S&P 500). Es la aplicación directa de eso. Además la volatilidad agrupa (los días agitados van
-      juntos), así que la señal es persistente.
+      aumentar. RAZÓN: no requiere predecir dirección, solo volatilidad, y la
+      volatilidad se agrupa, así que la reciente anticipa la próxima (en el S&P 500 el
+      GARCH lo hace aún mejor que una media sencilla).
 
   V2. MOMENTUM ENTRE CLASES DE ACTIVO. Cada mes, mantener las 3 clases con mejor
       momentum a 12 meses de entre 9 disponibles. RAZÓN: mecanismo distinto al
@@ -92,8 +91,7 @@ def evaluar(sintetico=False):
     b = es.comparar("V1 · Volatilidad objetivo (12% anual)",
               ("Escalar la exposición para mantener la volatilidad constante: reducir cuando el "
                "mercado se agita, aumentar cuando se calma. No predice dirección, solo volatilidad "
-               "—y este laboratorio ya demostró que la volatilidad SÍ es predecible (el GARCH bate al "
-               "modelo ingenuo en los metales y en el S&P 500)—. El apalancamiento paga el tipo corto + 50 pb. "
+               "—que se agrupa, y por eso la reciente anticipa la próxima—. El apalancamiento paga el tipo corto + 50 pb. "
                f"Exposición media {expo_media:.2f}× (1,0 = totalmente invertido)."),
               "#5fb7c4", est_v1, spy, "S&P 500", rf)
     if b:

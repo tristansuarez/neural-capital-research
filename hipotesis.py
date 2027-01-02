@@ -188,7 +188,7 @@ def backtest_hipotesis(sintetico=False):
         filas = "".join(f"<tr><td>{t} ({r['n']} meses)</td><td>{r['m']:+.2f}%</td><td class='est-obs'>[{r['ic'][0]}; "
                         f"{r['ic'][1]}]</td><td>{r['p']}</td></tr>" for t, r in meses if r)
         firme = meses[0][1] and meses[0][1]["p"] <= 0.10
-        rob_txt = ("<br><br><b>¿Aguanta H2 si cada mes cuenta una sola vez?</b> Las caídas fuertes llegan juntas en los "
+        rob_txt = ("<br><br><b>¿Aguanta el rebote tras las caídas si cada mes cuenta una sola vez?</b> Las caídas fuertes llegan juntas en los "
                    "pánicos, así que muchas de ellas son el mismo suceso repetido. A 3 meses: "
                    "<div class='ops-scroll' style='margin:8px 0'><table class='ops'><thead><tr><th>Cómo se cuenta</th>"
                    f"<th>Ventaja</th><th>IC 90%</th><th>p</th></tr></thead><tbody>{filas}</tbody></table></div>"
@@ -215,6 +215,6 @@ def backtest_hipotesis(sintetico=False):
         "nota": ("Anomalías documentadas en la literatura, testeadas aquí con datos propios y sin "
                  "búsqueda de parámetros: umbrales fijados de antemano (gap 5%, caída 10% en 5 días). "
                  "<b>Sesgo de supervivencia:</b> el universo son empresas que HOY siguen en el S&P 500; "
-                 "las que cayeron un 10% y nunca se recuperaron no están, y eso infla sobre todo H2. "
+                 "las que cayeron un 10% y nunca se recuperaron no están, y eso infla sobre todo el rebote tras las caídas. "
                  "El veredicto se acepta tal cual. No es recomendación de inversión." + rob_txt),
     }

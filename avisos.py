@@ -2,7 +2,7 @@
 avisos.py — Lo común a los registros y al canal de Telegram.
 ============================================================
   - En ensayo no se escribe ni se envía nada.
-  - Al canal solo escribe novedades.py, y solo cuando hay algo que merece interrumpir.
+  - Al canal solo escribe radar.py, una vez por semana como mucho.
   - Las cifras de los mensajes salen de resultados.json: nada de números escritos a mano.
 """
 from __future__ import annotations
@@ -70,14 +70,14 @@ def telegram(metodo, **datos):
         return False, type(e).__name__          # sin detalle: el mensaje podría llevar la URL con el token
 
 
-def publicar(texto):
+def publicar(texto, html=False):
     """Manda el mensaje (o lo imprime, en ensayo), sin sonido si en España es de noche. Si Telegram
     falla, la ejecución sale en rojo."""
     if not REAL:
         print("--- ENSAYO ---\n" + texto)
         return
     noche = not 9 <= dt.datetime.now(ZoneInfo("Europe/Madrid")).hour < 22
-    ok, det = telegram("sendMessage", text=texto, disable_web_page_preview="true", disable_notification=str(noche).lower())
+    ok, det = telegram("sendMessage", text=texto, disable_web_page_preview="true", disable_notification=str(noche).lower(), **({"parse_mode": "HTML"} if html else {}))
     print("Telegram:", "publicado" if ok else f"FALLO: {det}")
     if not ok:
         raise SystemExit(f"Telegram no aceptó el mensaje: {det}")
