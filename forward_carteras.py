@@ -196,8 +196,8 @@ def evaluar_forward(sintetico=False):
         "curvas": curvas,
         "curva_base": 1.0,
         "curva_unidad": "×",
-        "curva_titulo": "Un euro en cada cartera desde el primer registro",
-        "curva_sub": "Datos diarios con dividendos. Unos meses no demuestran nada: la espera es parte del método.",
+        "curva_titulo": "Evolución de las carteras desde el primer registro",
+        "curva_sub": "Datos diarios con dividendos.",
         "tabla": ("<div class='ops-scroll'><table class='ops'><thead><tr><th>Cartera</th><th>Acumulado</th>"
                   "<th>S&P 500</th><th>Diferencia (pts)</th><th>Caída máx.</th><th>Caída del S&P</th></tr></thead>"
                   f"<tbody>{''.join(filas)}</tbody></table></div>"),

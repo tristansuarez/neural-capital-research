@@ -149,5 +149,5 @@ def evaluate(df: pd.DataFrame, model, train_window: int, refit_every: int,
         "curva_unidad": "×",
         "curva_base": 1.0,
         "curva_titulo": "Curva de capital fuera de muestra",
-        "curva_sub": "Crecimiento de 1 unidad invertida según el modelo. La línea base es no hacer nada.",
+        "curva_sub": "Crecimiento de una unidad invertida.",
     }

@@ -124,7 +124,7 @@ def _garch(sintetico):
     return list(res.values()) + ([panel] if panel else [])
 
 
-def tareas(graf):
+def tareas():
     """(ids que debe producir, función) de cada experimento, en el orden del menú."""
     out = [([p[0]], lambda s, p=p: _par(*p, s)) for p in PARES]
     return out + [
@@ -147,9 +147,10 @@ def tareas(graf):
         (["forward_carteras"], lambda s: forward_carteras.evaluar_forward(sintetico=s)),
         (["pauta_techo"], lambda s: pauta_techo.backtest_pauta(sintetico=s)),
         (["sentimiento_vix"], lambda s: sentimiento.backtest_sentimiento(sintetico=s)),
-        (["figuras_tecnicas"], lambda s: figuras.backtest_figuras(sintetico=s, graf=graf["diario"])),
-        (["figuras_intradia"], lambda s: figuras.backtest_figuras(sintetico=s, intradia=True, graf=graf["intradia"])),
-        (["figuras_mensual"], lambda s: figuras.backtest_figuras(sintetico=s, mensual=True, graf=graf["mensual"])),
+        (["figuras_tecnicas"], lambda s: figuras.backtest_figuras(sintetico=s)),
+        (["figuras_intradia"], lambda s: figuras.backtest_figuras(sintetico=s, plazo="intradia")),
+        (["figuras_semanal"], lambda s: figuras.backtest_figuras(sintetico=s, plazo="semanal")),
+        (["figuras_mensual"], lambda s: figuras.backtest_figuras(sintetico=s, plazo="mensual")),
     ]
 
 
@@ -198,9 +199,8 @@ def fdr_global(experimentos, q=0.10):
 
 
 def main(sintetico: bool = False):
-    graf = {"diario": {}, "intradia": {}, "mensual": {}}
     salida, errores, esperados = [], [], []
-    for ids, fn in tareas(graf):
+    for ids, fn in tareas():
         esperados += ids
         t0 = time.time()
         try:
@@ -220,8 +220,6 @@ def main(sintetico: bool = False):
         print(f"{'':22s} {time.time() - t0:.0f} s", flush=True)
 
     ahora = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
-    with open("graficos.json", "w", encoding="utf-8") as f:
-        json.dump(_limpiar_json({"generado": ahora, **graf}), f, ensure_ascii=False, allow_nan=False)
     tengo = {x["id"] for x in salida}
     faltan = [] if sintetico else [i for i in esperados if i not in tengo]
     doc = {

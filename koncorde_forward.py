@@ -236,9 +236,8 @@ def evaluar_koncorde(csv_path=LOG_CSV, sintetico=False):
             {"nombre": "Cartera KONCORDE", "color": "#5fb7c4", "datos": _puntos(ce)},
             {"nombre": "S&P 500 en los mismos tramos", "color": "#8b95a1", "datos": _puntos(cb)}],
         "curva_base": 1.0, "curva_unidad": "×",
-        "curva_titulo": "Un dólar repartido entre las señales abiertas",
-        "curva_sub": ("Cada día el dinero se reparte por igual entre todas las posiciones abiertas y se compara con "
-                      "el S&P 500 en los mismos tramos, con dividendos."),
+        "curva_titulo": "Evolución de la cartera de señales",
+        "curva_sub": "Capital repartido a partes iguales entre las posiciones abiertas, frente al S&P 500 en los mismos tramos, con dividendos.",
         "nota": (formula + "Compra a la apertura siguiente a la señal y venta a la apertura siguiente a que el marrón cruce su "
                  f"media a la baja; comisión de {COSTE:.2f}% por operación completa. <b>Recuperación de enero de 2027:</b> "
                  "un fallo de publicación impidió guardar el registro durante seis meses y esta página mostraba cero "

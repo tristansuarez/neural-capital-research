@@ -129,12 +129,35 @@ def limpia_ohlc(d, nombre=""):
     ceros = int((p.notna().all(axis=1) & ~buena).sum())
     if ceros:
         print(f"  {nombre}: {ceros} vela(s) con precio cero, descartadas")
-    return d[buena]
+    d = d[buena]
+    if "Volume" in d and len(d) > 2:          # precio suelto de un día sin negociación, a más de un 10% de la víspera y del día siguiente
+        x = np.log(d["Close"].astype(float))
+        a, b = x - x.shift(1), x - x.shift(-1)
+        suelto = (d["Volume"] == 0) & (np.minimum(a.abs(), b.abs()) > 0.10) & (np.sign(a) == np.sign(b))
+        if suelto.any():
+            print(f"  {nombre}: {int(suelto.sum())} vela(s) sin negociación y con un precio imposible, descartadas")
+            d = d[~suelto]
+    return d
 
 
-def descargar_ohlcv(tickers, desde, lote=40, **kw):
-    """{ticker: DataFrame OHLCV ajustado} en descargas por lotes: una petición por cada 40 valores en
-    vez de una por valor. Los que fallan en el lote se reintentan una vez de uno en uno."""
+def agrupa(d, cada, hoy=None):
+    """Velas semanales («S») o mensuales («M») a partir de las diarias. El periodo en curso no cuenta: una
+    vela a medias puede dibujar una figura que desaparece al cerrarse."""
+    per = d.index.tz_localize(None).to_period({"S": "W-FRI", "M": "M"}[cada]) if d.index.tz is not None else d.index.to_period({"S": "W-FRI", "M": "M"}[cada])
+    como = {"Open": "first", "High": "max", "Low": "min", "Close": "last", "Adj Close": "last", "Volume": "sum"}
+    g = d.groupby(per).agg({k: v for k, v in como.items() if k in d})
+    g.index = pd.DatetimeIndex(pd.Series(d.index, index=d.index).groupby(per).last().values)      # fecha de su última sesión
+    fin = per[-1].end_time.date()
+    return g.iloc[:-1] if (hoy or dt.date.today()) <= fin else g
+
+
+def descargar_ohlcv(tickers, desde=None, lote=40, cotizado=False, **kw):
+    """{ticker: DataFrame OHLCV} en descargas por lotes: una petición por cada 40 valores en vez de una
+    por valor. Los que fallan en el lote se reintentan una vez de uno en uno.
+
+    Por defecto, precios ajustados por dividendos. Con `cotizado=True`, los que se ven en pantalla (con
+    los desdoblamientos corregidos, pero sin descontar dividendos) más la columna «Adj Close» para
+    medir rentabilidades."""
     import time
     import yfinance as yf
     tickers, out = list(dict.fromkeys(tickers)), {}
@@ -152,7 +175,7 @@ def descargar_ohlcv(tickers, desde, lote=40, **kw):
     for j in range(0, len(tickers), lote):
         trozo = tickers[j:j + lote]
         try:
-            df = yf.download(trozo, start=desde, auto_adjust=True, progress=False,
+            df = yf.download(trozo, start=desde, auto_adjust=not cotizado, progress=False,
                              group_by="ticker", threads=True, **kw)
         except Exception:
             df = None
@@ -165,7 +188,7 @@ def descargar_ohlcv(tickers, desde, lote=40, **kw):
     faltan = [t for t in tickers if t not in out]
     for tk in faltan[:60]:                 # si falta medio universo, el problema es Yahoo: no insistir
         try:
-            guarda(tk, yf.download(tk, start=desde, auto_adjust=True, progress=False, **kw))
+            guarda(tk, yf.download(tk, start=desde, auto_adjust=not cotizado, progress=False, **kw))
         except Exception:
             pass
     return out

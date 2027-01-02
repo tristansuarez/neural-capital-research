@@ -63,14 +63,11 @@ def horizonte_par(panel, a="oro", b="plata", titulo_par="par", z_entry=1.5, lb=2
     if not puntos:
         return None
     return {
-        "titulo": f"Reversión del {titulo_par} según el horizonte",
-        "sub": (f"Tras una divergencia de ≥1,5σ entre {a} y {b}, retorno medio de apostar a que el "
-                f"spread vuelve a su media, a cada plazo. Si la barra no toca el cero, la reversión "
-                f"aporta a ese horizonte."),
+        "titulo": f"Reversión del {titulo_par} por horizonte",
+        "sub": f"Rentabilidad media de apostar por el regreso del spread a su media tras una divergencia de 1,5σ o más entre {a} y {b}.",
         "unidad": "%",
         "puntos": puntos,
-        "nota": ("Barras por encima de cero = el spread revirtió; por debajo = siguió alejándose, es decir, "
-                 "apostar a la reversión perdió dinero a ese plazo. La beta queda congelada en la entrada y el "
+        "nota": ("Un valor positivo indica que el spread volvió hacia su media; uno negativo, que siguió alejándose. La beta queda congelada en la entrada y el "
                  "resultado se expresa por unidad de capital bruto, sin costes."),
     }
 
@@ -141,10 +138,8 @@ def horizonte_koncorde(sintetico=False, n_tickers=40, anos=8):
     if not puntos:
         return None
     return {
-        "titulo": f"KONCORDE: exceso de retorno según el horizonte · backtest {anos} años",
-        "sub": (f"Tras una señal de compra, retorno medio del valor frente a su tasa base, a cada "
-                f"plazo ({usados} valores del S&P 500). Si la barra no toca el cero, la señal "
-                f"anticipa retorno excedente a ese horizonte."),
+        "titulo": f"Exceso de rentabilidad por horizonte, {anos} años",
+        "sub": f"Rentabilidad media tras una señal de compra menos la media del propio valor ({usados} valores del S&P 500).",
         "unidad": "%",
         "puntos": puntos,
         "tickers": sorted(tickers_usados),

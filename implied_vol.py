@@ -147,32 +147,29 @@ def evaluar_vol_implicita(cfg, sintetico=False):
         "curva_nombre": "Según el GARCH",
         "color": cfg["color"],
         "headline": {"valor": round(m_mj, 2),
-                     "etiqueta": "Mejora del GARCH sobre «vender vol siempre»",
+                     "etiqueta": "Mejora del GARCH sobre la venta sistemática",
                      "sufijo": " pts", "decimales": 2},
         "significancia": {"p_valor": p_mj, "ic90": ic_mj,
                           "etiqueta": "mejora sobre vender siempre (pts de vol)"},
         "cards": [
             {"k": "Prima de riesgo (implícita − realizada)", "v": f"{prima:+.2f} pts", "tono": ""},
-            {"k": "Vender vol siempre (media/op.)", "v": f"{m_vs:+.2f} pts", "tono": ""},
-            {"k": "Estrategia GARCH (media/op.)", "v": f"{m_es:+.2f} pts", "tono": ""},
-            {"k": "Días en que el GARCH la ve barata", "v": f"{barato:.0f}%", "tono": ""},
+            {"k": "Venta sistemática (media por operación)", "v": f"{m_vs:+.2f} pts", "tono": ""},
+            {"k": "Según el GARCH (media por operación)", "v": f"{m_es:+.2f} pts", "tono": ""},
+            {"k": "Días con implícita inferior a la previsión", "v": f"{barato:.0f}%", "tono": ""},
             {"k": "Correlación implícita-GARCH", "v": f"{corr:.2f}", "tono": ""},
             {"k": "Días evaluados", "v": str(len(df)), "tono": ""},
         ],
         "diagnostico": {},
         "curva": curva,
-        "curva2": {"nombre": "Vender vol siempre (prima)", "datos": curva2},
+        "curva2": {"nombre": "Venta sistemática", "datos": curva2},
         "curva_color": cfg["color"],
         "curva_unidad": " pts",
         "curva_base": 0.0,
-        "curva_titulo": f"P&L acumulado en papel: GARCH vs vender vol siempre ({cfg['nombre']})",
-        "curva_sub": ("La línea de color condiciona por el GARCH (vende vol cuando la implícita está "
-                      "cara frente a la previsión, compra cuando está barata). La gris vende vol "
-                      "siempre (cosecha la prima). Si la de color no supera a la gris, el GARCH no "
-                      "añade nada a lo que el mercado ya sabía. Una operación cada 21 sesiones, sin "
-                      "costes. En papel; no es recomendación."),
-        "nota": ("Vender volatilidad gana casi siempre y pierde muchísimo de golpe: la media positiva de la "
-                 "prima es lo que se cobra por asumir ese riesgo, no dinero gratis. Medido en puntos de "
+        "curva_titulo": f"Resultado acumulado: GARCH y venta sistemática de volatilidad ({cfg['nombre']})",
+        "curva_sub": ("El GARCH vende volatilidad cuando la implícita supera a la previsión y la compra en caso contrario. Una operación cada 21 "
+                      "sesiones, sin costes."),
+        "nota": ("La venta de volatilidad obtiene ganancias frecuentes y pequeñas a cambio de pérdidas ocasionales muy grandes: la prima media "
+                 "compensa ese riesgo. Medido en puntos de "
                  "volatilidad; el resultado real de una posición con opciones sería distinto."),
     }
 

@@ -12,7 +12,7 @@ Contenido educativo. **No es recomendación de inversión** y todas las operacio
 
 | Qué | Archivos |
 |---|---|
-| Orquestador | `run_lab.py` ejecuta todos los experimentos y escribe `resultados.json` y `graficos.json` |
+| Orquestador | `run_lab.py` ejecuta todos los experimentos y escribe `resultados.json`; `graficos.py` escribe las velas y figuras del visor en `graficos/`, en cuatro plazos |
 | Estadística común | `estadistica.py`: bootstrap de bloque, prueba de señales por tramos de calendario, Sharpe sobre el tipo sin riesgo, FDR |
 | Datos | `data.py` (Yahoo y, si falla, la última copia buena de `data_cache/`), `config.py` |
 | Estrategias | `volobjetivo*.py`, `momentum_tsm.py`, `hipotesis2.py`, `macro_rotacion.py`, `combinaciones.py`, `cartera.py`, `primas.py`, `mineras.py`, `ml_forward.py` |
@@ -20,9 +20,9 @@ Contenido educativo. **No es recomendación de inversión** y todas las operacio
 | Volatilidad | `garch_forward.py`, `implied_vol.py` |
 | Registros en vivo | `forward_carteras.py`, `forward_mineras.py`, `koncorde_forward.py`, valorados con `registro.py` |
 | Registros diarios | `escaner.py` (compras KONCORDE), `koncorde_ventas.py`, `par_plata_registro.py` |
-| Qué mirar | `radar.py`: la lista de la semana, lo único que escribe en el canal; `avisos.py` en común |
+| Movimientos de la semana | `radar.py`: la lista de la semana, lo único que escribe en el canal; `avisos.py` en común |
 | Archivo | `archivo/`: mensajes antiguos del canal y registros que ya no se usan |
-| Web | `index.html` (entrada), `resumen.html` (la lista de la semana y qué queda en pie), `lab.html`, `visor.html`, `rentabilidades.html`, `analista.html`, `metodologia.html`; todo lo común en `app.js` y `styles.css` |
+| Web | `index.html` (entrada), `resumen.html` (movimientos de la semana y resultados significativos), `lab.html`, `visor.html`, `rentabilidades.html`, `analista.html`, `metodologia.html`; todo lo común en `app.js` y `styles.css` |
 
 ## Automatización (GitHub Actions)
 
@@ -30,7 +30,7 @@ Contenido educativo. **No es recomendación de inversión** y todas las operacio
 |---|---|---|
 | Laboratorio de modelos | de lunes a sábado, y al cambiar código | recalcula todo, registra las carteras del mes y publica |
 | Registro diario de señales | de lunes a viernes, tras el cierre | compras y salidas de KONCORDE y par oro-plata, sin avisar |
-| Qué mirar esta semana | los sábados por la mañana | repasa el S&P 500, las mineras y ocho materias primas, actualiza la portada y, si algo destaca, escribe en el canal |
+| Movimientos de la semana | los sábados por la mañana | repasa el S&P 500, las mineras y ocho materias primas, actualiza el resumen y los gráficos y, si algo destaca, escribe en el canal |
 | Pruebas | en cada cambio | pruebas automáticas y laboratorio completo con datos sintéticos |
 
 GitHub puede retrasar varias horas las tareas programadas. Si algo falla, la ejecución sale en

@@ -498,3 +498,9 @@ table.ops td a{color:var(--text); text-decoration:none; border-bottom:1px solid 
 .medido{margin-top:26px} .medido .texto+.texto,.medido .vf-row{margin-top:14px} .medido .vf-row{display:block; border:0; padding:0} .medido .vf-row .dot{display:none} .medido .ch-sub,.medido .sub{color:#a5b1be}
 table.ops td.ancha{white-space:normal; min-width:150px}
 @media (max-width:700px){ table.ops td.ancha{min-width:0} }
+/* visor */
+#caja{position:relative} #rollo{position:relative; overflow-x:auto; overflow-y:hidden; scrollbar-width:none; cursor:crosshair} #rollo::-webkit-scrollbar{display:none}
+#rollo canvas{display:block} #mira{position:absolute; left:0; top:0; pointer-events:none} #eje{position:absolute; right:0; top:0}
+.dato{display:flex; flex-wrap:wrap; gap:4px 20px; align-items:baseline; min-height:26px; padding:0 4px 10px; font-size:13.5px; color:#8f9cab; font-variant-numeric:tabular-nums} .dato .c{color:var(--text); font-weight:600; font-size:15px} .dato .f{color:#c3ced9} .dato .pos{color:var(--sube)} .dato .neg{color:var(--baja)}
+.visor-controls .tk-combo{flex:1 1 260px; max-width:340px} .llana+.sec-sub{margin:14px 0 0}
+@media (max-width:700px){ .visor-controls .tk-combo{max-width:none; flex:1 1 100%} .visor-controls .tf-btn{padding:11px 4px; font-size:14px} .dato{gap:2px 14px} .dato .o{display:none} }

@@ -26,9 +26,12 @@ jobs:
       - run: pip install -q -r requirements.txt
       - name: Correr el laboratorio (datos reales)
         run: python run_lab.py
+      - name: Gráficos del visor
+        run: python graficos.py
+        continue-on-error: true      # si falla, los resultados se publican igual y lo avisa salud.py
       - name: Publicar resultados y registros
         run: >
           bash .github/publica.sh "Actualizar resultados del laboratorio"
-          resultados.json graficos.json forward_carteras.csv forward_mineras.csv data_cache
+          resultados.json graficos forward_carteras.csv forward_mineras.csv data_cache
       - name: Control de salud
         run: python salud.py

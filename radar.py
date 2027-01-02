@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-radar.py — Qué mirar esta semana: empresas y materias primas a las que les ha pasado algo poco normal.
+radar.py — Movimientos de la semana: empresas y materias primas a las que les ha pasado algo poco normal.
 ======================================================================================================
 No dice qué comprar: nada de lo probado en este laboratorio sabe eso. Dice dónde merece la pena
 pararse a mirar. Recorre el S&P 500, las mineras de mineras_universo.txt y ocho materias primas, y
@@ -20,7 +20,7 @@ Todo lo elegido se apunta en radar_log.csv con su precio, para poder decir más 
 aquí sirvió de algo.
 
     python radar.py              ensayo: calcula e imprime
-    python radar.py --guardar    escribe radar.json y graficos_semana.json (la web) y radar_log.csv
+    python radar.py --guardar    escribe radar.json (la web) y radar_log.csv
     python radar.py --enviar     además, lo manda al canal
 """
 from __future__ import annotations
@@ -61,15 +61,20 @@ def _mes(d):
     return f"{MESES[d.month - 1]} de {d.year}"
 
 
+def con_dividendos(d):
+    """Cierre con dividendos, para medir rentabilidades; los niveles y precios que se citan son los cotizados."""
+    return d["Adj Close"] if "Adj Close" in d else d["Close"]
+
+
 # ------------------------------------------------------------- motivos ----
 def motivos(df, ref=None, materia=False, precio=True):
     """Examina la última semana de `df` (OHLCV). Devuelve None o {puntos, dir, r, rr, frases, claves}."""
-    c = df["Close"].values.astype(float)
+    c, a = df["Close"].values.astype(float), con_dividendos(df).values.astype(float)      # el que se ve y el que se gana
     n = len(c)
     if n < ANO + 30:
         return None
     r5 = np.full(n, np.nan)
-    r5[SEMANA:] = c[SEMANA:] / c[:-SEMANA] - 1
+    r5[SEMANA:] = a[SEMANA:] / a[:-SEMANA] - 1
     r, s = float(r5[-1]), 1 if r5[-1] > 0 else -1
     rr = float(ref.reindex(df.index).ffill().pct_change(SEMANA).iloc[-1]) if ref is not None else 0.0
     exceso = r - rr
@@ -164,11 +169,11 @@ def _semana(a, b):
 
 def mensaje(doc):
     a, b = (dt.date.fromisoformat(doc[k]) for k in ("desde", "hasta"))
-    partes = ["<b>Qué mirar esta semana</b>\n" + _semana(a, b)]
+    partes = ["<b>Movimientos de la semana</b>\n" + _semana(a, b)]
     for x in doc["items"]:
         quien = f"<b>{html.escape(x['nombre'])}</b>" + ("" if x["clase"] == "materia" else f" ({x['ticker']}, {x['sector']})")
         partes.append(f"{quien}\n{html.escape(x['frase'])}\n<a href=\"{avisos.WEB}/resumen.html#{x['ticker']}\">Gráfico</a>  <a href=\"{noticias(x)}\">Noticias</a>")
-    partes.append("Casi siempre hay una noticia detrás: búscala antes que nada. Esto dice dónde mirar, no qué comprar.")
+    partes.append("Conviene leer la noticia antes de sacar conclusiones. No es una recomendación de inversión.")
     return "\n\n".join(partes)
 
 
@@ -188,7 +193,7 @@ def calcular(hoy=None):
     import data
     uni = universo()
     desde = ((hoy or dt.date.today()) - dt.timedelta(days=int(5.2 * 365))).isoformat()
-    datos = data.descargar_ohlcv([u[0] for u in uni] + ["SPY", "GDX"], desde)
+    datos = data.descargar_ohlcv([u[0] for u in uni] + ["SPY", "GDX"], desde, cotizado=True)
     spy, gdx = datos.pop("SPY", None), datos.pop("GDX", None)
     if spy is None or gdx is None or len(datos) < 0.8 * len(uni):
         raise SystemExit(f"Yahoo solo ha servido {len(datos)} de {len(uni)} valores: no se publica a medias.")
@@ -198,7 +203,7 @@ def calcular(hoy=None):
         d = datos.get(t)
         if d is None or nombre in nombres or (sesion - d.index[-1]).days > 3:
             continue
-        m = motivos(d, {"minera": gdx, "empresa": spy}.get(clase, spy)["Close"] if clase != "materia" else None, clase == "materia", t not in GASTAN)
+        m = motivos(d, {"minera": gdx, "empresa": spy}.get(clase, spy).pipe(con_dividendos) if clase != "materia" else None, clase == "materia", t not in GASTAN)
         if not m or m["puntos"] < 2:
             continue
         nombres.add(nombre)
@@ -210,32 +215,16 @@ def calcular(hoy=None):
         x["noticias"] = noticias(x)
         x["fechas"] = [f.strftime("%Y-%m-%d") for f in d.index]
         x["cierres"] = [round(float(v), 3) for v in d["Close"]]
-        g = velas(datos[x["ticker"]].tail(2 * ANO))
+        g = figuras.para_dibujar(datos[x["ticker"]].tail(2 * ANO), "diario")
         x["niveles"] = [{"nombre": v["nombre"], "nivel": v["nivel"], "toques": v["toques"]} for v in g["vigentes"]]
         for k in ("r", "rr", "precio"):
             x[k] = round(x[k], 4)
         del x["frases"]
     doc = {"generado": avisos.ahora(), "desde": spy.index[-SEMANA].strftime("%Y-%m-%d"), "hasta": sesion.strftime("%Y-%m-%d"),
            "examinados": len(datos), "items": items}
-    return doc, datos, spy, gdx, uni
-
-
-def velas(d):
-    return figuras._exportar_ticker(*(d[k].values for k in ("Open", "High", "Low", "Close")), fechas=[f.strftime("%Y-%m-%d") for f in d.index])
-
-
-def para_el_visor(uni, datos, items):
-    """Un año de velas con sus niveles de lo que más se mira: materias primas, mineras, los elegidos de la semana y
-    los treinta valores del S&P 500 con más dinero negociado. Las fechas comunes van una sola vez."""
     dinero = {t: float((datos[t]["Close"] * datos[t]["Volume"]).tail(60).median()) for t, _n, _s, c in uni if c == "empresa" and t in datos}
-    grandes = set(sorted(dinero, key=dinero.get, reverse=True)[:30]) | {x["ticker"] for x in items}
-    grupo = {"materia": "Materias primas", "minera": "Mineras de oro y plata", "empresa": "Empresas"}
-    out = {t: {"nombre": n, "grupo": grupo[c], **velas(datos[t].tail(2 * ANO))} for t, n, _s, c in uni if t in datos and (c != "empresa" or t in grandes)}
-    comunes = max((tuple(v["fechas"]) for v in out.values()), key=[tuple(v["fechas"]) for v in out.values()].count)
-    for v in out.values():
-        if tuple(v["fechas"]) == comunes:
-            del v["fechas"]
-    return {"fechas": comunes, "valores": out}
+    doc["grandes"] = sorted(dinero, key=dinero.get, reverse=True)[:30]      # el visor también las lleva
+    return doc, datos, spy, gdx
 
 
 def seguimiento(datos, spy, gdx, sesiones=21):
@@ -246,12 +235,12 @@ def seguimiento(datos, spy, gdx, sesiones=21):
         if d is None:
             continue
         ref = gdx if r["referencia"] == "GDX" else spy
-        c = d["Close"][d.index >= pd.Timestamp(r["fecha"])]
+        c = con_dividendos(d)[d.index >= pd.Timestamp(r["fecha"])]
         if len(c) < 2:
             continue
         fin = c.index[min(sesiones, len(c) - 1)]
         a = float(c[fin] / c.iloc[0] - 1)
-        b = float(ref["Close"].asof(fin) / ref["Close"].asof(c.index[0]) - 1)
+        b = float(con_dividendos(ref).asof(fin) / con_dividendos(ref).asof(c.index[0]) - 1)
         out.append({"fecha": r["fecha"], "ticker": r["ticker"], "nombre": r["nombre"], "dir": int(r["direccion"]), "r": round(a, 4), "rr": round(b, 4),
                     "completo": len(c) > sesiones})
     return out[::-1]
@@ -267,7 +256,7 @@ def main():
     if os.path.exists("radar.json"):
         with open("radar.json", encoding="utf-8") as fh:
             enviado = json.load(fh).get("enviado", "")
-    doc, datos, spy, gdx, uni = calcular()
+    doc, datos, spy, gdx = calcular()
     print(f"Semana hasta {doc['hasta']}: {doc['examinados']} valores examinados, {len(doc['items'])} elegidos")
     for x in doc["items"]:
         print(f"  {x['ticker']:6s} {x['puntos']} puntos  {'+'.join(x['claves'])}")
@@ -284,9 +273,8 @@ def main():
         print("Nada que merezca un aviso.")
     doc["enviado"] = enviado
     if avisos.REAL:
-        for ruta, que in (("radar.json", doc), ("graficos_semana.json", para_el_visor(uni, datos, doc["items"]))):
-            with open(ruta, "w", encoding="utf-8") as fh:
-                json.dump(que, fh, ensure_ascii=False, separators=(",", ":"), default=float)
+        with open("radar.json", "w", encoding="utf-8") as fh:
+            json.dump(doc, fh, ensure_ascii=False, separators=(",", ":"), default=float)
 
 
 if __name__ == "__main__":

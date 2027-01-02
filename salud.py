@@ -38,9 +38,18 @@ def revisar(hoy=None):
         with open("radar.json", encoding="utf-8") as fh:
             radar = dt.date.fromisoformat(json.load(fh)["hasta"])
         if (hoy - radar).days > 12:
-            fallos.append(f"la lista de la semana es del {radar}: el flujo «Qué mirar esta semana» no está publicando")
+            fallos.append(f"la lista de la semana es del {radar}: el flujo «Movimientos de la semana» no está publicando")
     except Exception as e:
         fallos.append(f"radar.json no se puede leer: {e}")
+    for plazo in ("diario", "semanal", "mensual", "intradia"):
+        try:
+            with open(f"graficos/{plazo}.json", encoding="utf-8") as fh:
+                g = json.load(fh)
+            dia = dt.datetime.strptime(g["generado"][:10], "%Y-%m-%d").date()
+            if (hoy - dia).days > 5 or len(g["valores"]) < 50:
+                fallos.append(f"los gráficos ({plazo}) son del {dia} y traen {len(g['valores'])} valores")
+        except Exception as e:
+            fallos.append(f"graficos/{plazo}.json no se puede leer: {e}")
     for ruta, cols in LOGS.items():
         if not os.path.exists(ruta):
             fallos.append(f"no existe {ruta}")

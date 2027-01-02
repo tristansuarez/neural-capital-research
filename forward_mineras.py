@@ -328,8 +328,8 @@ def evaluar_forward(sintetico=False):
            for k, c in (("GDX", "#8b95a1"), ("GDXJ", "#5b6b7a")) if k in res["etf"]],
         "curva_base": 1.0,
         "curva_unidad": "×",
-        "curva_titulo": "Un dólar en la selección y en los ETF del sector",
-        "curva_sub": "Datos diarios con dividendos desde la primera entrada. Con pocos meses, la diferencia es anécdota.",
+        "curva_titulo": "Evolución de la selección y de los ETF del sector",
+        "curva_sub": "Datos diarios con dividendos desde la primera entrada. Muestra insuficiente para contrastar la diferencia.",
         "tabla": ("<div class='ops-scroll'><table class='ops'><thead><tr><th>Periodo</th><th>Elegidas</th>"
                   "<th>Selección</th><th>GDX</th><th>Diferencia (pts)</th></tr></thead>"
                   f"<tbody>{filas_mes}</tbody></table></div>"),

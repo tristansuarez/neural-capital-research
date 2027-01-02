@@ -1,4 +1,4 @@
-name: Qué mirar esta semana
+name: Movimientos de la semana
 
 on:
   workflow_dispatch:
@@ -33,4 +33,4 @@ jobs:
       - run: pip install -q -r requirements.txt
       - run: python radar.py ${{ env.MODO != 'ensayo' && format('--{0}', env.MODO) || '' }}
       - if: ${{ env.MODO != 'ensayo' }}
-        run: bash .github/publica.sh "Qué mirar esta semana" radar.json radar_log.csv graficos_semana.json
+        run: python graficos.py; bash .github/publica.sh "Movimientos de la semana" radar.json radar_log.csv graficos

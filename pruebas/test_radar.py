@@ -91,8 +91,7 @@ def test_el_mensaje_no_rompe_el_html():
 def _corre(monkeypatch, tmp_path, d, *args):
     monkeypatch.chdir(tmp_path)
     enviados = []
-    monkeypatch.setattr(radar, "calcular", lambda: (d, {}, pd.DataFrame({"Close": [1.0]}), pd.DataFrame({"Close": [1.0]}), []))
-    monkeypatch.setattr(radar, "para_el_visor", lambda *a: {})
+    monkeypatch.setattr(radar, "calcular", lambda: (d, {}, pd.DataFrame({"Close": [1.0]}), pd.DataFrame({"Close": [1.0]})))
     monkeypatch.setattr(avisos, "telegram", lambda metodo, **k: (enviados.append(k["text"]), (True, {}))[1])
     monkeypatch.setattr("sys.argv", ["radar.py", *args])
     monkeypatch.setattr(avisos, "REAL", False)
@@ -125,8 +124,7 @@ def test_el_ensayo_no_envia_ni_guarda(monkeypatch, tmp_path):
 def test_si_telegram_falla_la_semana_queda_pendiente(monkeypatch, tmp_path):
     monkeypatch.chdir(tmp_path)
     d = doc()
-    monkeypatch.setattr(radar, "calcular", lambda: (d, {}, pd.DataFrame({"Close": [1.0]}), pd.DataFrame({"Close": [1.0]}), []))
-    monkeypatch.setattr(radar, "para_el_visor", lambda *a: {})
+    monkeypatch.setattr(radar, "calcular", lambda: (d, {}, pd.DataFrame({"Close": [1.0]}), pd.DataFrame({"Close": [1.0]})))
     monkeypatch.setattr(avisos, "telegram", lambda *a, **k: (False, "400"))
     monkeypatch.setattr("sys.argv", ["radar.py", "--enviar"])
     with pytest.raises(SystemExit):

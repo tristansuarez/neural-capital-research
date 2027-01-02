@@ -16,66 +16,75 @@
   <div class="wrap">
     <header style="padding:26px 0 4px; border:none">
       <h1 class="model-title">Metodolog&iacute;a</h1>
-      <p class="lead">Cómo se decide si una idea funciona, cómo se elige qué mirar cada semana y en qué nos hemos equivocado.</p>
+      <p class="lead">Criterios de selección, reglas de las figuras y contraste estadístico de los modelos.</p>
     </header>
 
     <section class="explain" id="explainer">
 
-    <h2 class="sreveal">Cada semana</h2>
+    <h2 class="sreveal">Revisión semanal</h2>
     <details class="sreveal" id="mirar">
-      <summary>Cómo se elige qué mirar</summary>
-      <div class="body"><p>Cada sábado se repasan el S&amp;P 500, unas veinte mineras de oro y plata y ocho materias primas. Cada cosa poco normal suma puntos:</p>
+      <summary>Selección de valores</summary>
+      <div class="body"><p>Cada sábado se revisan el S&amp;P 500, unas veinte mineras de oro y plata y ocho materias primas. Cada criterio suma puntos:</p>
 <ul class="llana">
-<li>Su mayor subida o caída semanal en al menos un año: dos puntos, o tres si es la mayor en tres años. En una empresa tiene que ser de un 10% o más, y diez puntos distinta de la bolsa.</li>
-<li>El precio más alto o más bajo en dos años, sin haberlo estado en los seis meses anteriores: un punto.</li>
-<li>Cruza un nivel donde se había dado la vuelta al menos dos veces: un punto.</li>
-<li>Se negocia el doble de lo habitual: un punto.</li>
+<li><b>Variación semanal.</b> La mayor en al menos un año: dos puntos, o tres si es la mayor en tres años. En las empresas debe alcanzar el 10% y superar en diez puntos a la del índice. En las materias primas basta con la mayor en seis meses.</li>
+<li><b>Precio extremo.</b> Máximo o mínimo de dos años, sin otro en los seis meses anteriores: un punto.</li>
+<li><b>Ruptura.</b> Cierre al otro lado de un soporte o una resistencia: un punto.</li>
+<li><b>Volumen.</b> El doble del habitual: un punto.</li>
 </ul>
-<p>Una empresa necesita tres puntos; una materia prima, dos. Salen como mucho seis. Con este criterio, en la segunda mitad de 2026 habría elegido dos o tres por semana, y ninguna en cuatro semanas. Las materias primas se miden con los fondos que invierten en ellas, porque los futuros dan saltos falsos al cambiar de contrato.</p>
-<p>La lista sale en esta web y en el <a href="https://t.me/neural_capital_research">canal de Telegram</a>, que no envía nada más.</p></div>
-    </details>
-    <details class="sreveal" id="figuras">
-      <summary>Cómo se dibujan las figuras</summary>
-      <div class="body"><p>Con las reglas de los manuales clásicos, sobre todo el de Murphy. Un giro cuenta cuando el precio retrocede con claridad, no con cualquier pico. Un soporte o una resistencia son horizontales y necesitan dos toques. Una línea de tendencia necesita tres y no puede atravesar el precio. Entre los dos picos de un doble techo pasa al menos un mes, viene de una subida y solo existe cuando el precio cierra por debajo del valle. Romper es cerrar al otro lado con un 1% de margen.</p>
-<p>Ayudan a leer un gráfico. Medidas en sesenta empresas durante diez años, no anticipan nada.</p></div>
+<p>Una empresa necesita tres puntos y una materia prima, dos. Se publican seis valores como máximo. Las materias primas se miden con fondos cotizados, porque los futuros continuos presentan saltos en los cambios de contrato.</p>
+<p>La selección se publica en esta web y en el <a href="https://t.me/neural_capital_research">canal de Telegram</a>.</p></div>
     </details>
 
-    <h2 class="sreveal">Cómo se prueba una idea</h2>
+    <h2 class="sreveal">Gráficos</h2>
+    <details class="sreveal" id="figuras">
+      <summary>Reglas de las figuras</summary>
+      <div class="body"><p>Las reglas proceden de los manuales de análisis técnico, sobre todo del de Murphy, y son las mismas en el visor y en los contrastes. El precio es el cotizado, en escala logarítmica.</p>
+<ul class="llana">
+<li><b>Giro.</b> Máximo o mínimo seguido de un retroceso de 2,5 veces el rango medio de las velas (2 en mensual). Cuenta desde que se confirma.</li>
+<li><b>Soporte y resistencia.</b> Zona horizontal con dos giros o más a la misma altura.</li>
+<li><b>Línea de tendencia.</b> Tres toques repartidos a lo largo de la línea, sin cierres que la atraviesen.</li>
+<li><b>Doble techo y doble suelo.</b> Dos extremos a la misma altura, con una tendencia previa y el valle hacia el centro. Se completa cuando el precio cierra más allá del valle.</li>
+<li><b>Ruptura.</b> Cierre al otro lado con un margen del 1% en diario, del 2% en semanal, del 3% en mensual y del 0,4% en intradía.</li>
+</ul>
+<div class="tabla-llana"><table class="ops"><thead><tr><th>Plazo</th><th>Periodo</th><th>Separación mínima entre techos</th></tr></thead><tbody>
+<tr><td>Intradía</td><td>250 velas de una hora</td><td>20 horas</td></tr><tr><td>Diario</td><td>un año</td><td>un mes</td></tr><tr><td>Semanal</td><td>cinco años</td><td>dos meses</td></tr><tr><td>Mensual</td><td>quince años</td><td>cuatro meses</td></tr></tbody></table></div>
+<p>Solo cuentan las semanas y los meses completos. Los resultados de cada plazo están en <a href="lab.html?id=figuras_tecnicas">Figuras técnicas</a>.</p></div>
+    </details>
+
+    <h2 class="sreveal">Contraste de los modelos</h2>
     <details class="sreveal" id="probar">
-      <summary>Cómo se pone a prueba una idea</summary>
-      <div class="body"><p>Primero se escribe por qué debería funcionar. Después se mira si lo ha hecho. Nunca al revés, porque quien busca lo bastante siempre encuentra algo que brilla.</p>
-<p>Cada idea compite contra la alternativa fácil: una estrategia de bolsa, contra comprar el S&amp;P 500 y esperar; una selección de mineras, contra el fondo que las compra todas. Se descuentan los costes, el dinero parado cobra intereses y el prestado los paga. Las decisiones de cada día usan solo lo que se sabía ese día.</p></div>
+      <summary>Hipótesis y referencia</summary>
+      <div class="body"><p>La hipótesis y su razón económica se escriben antes de examinar los datos. Los parámetros no se optimizan.</p>
+<p>Cada modelo se compara con la alternativa más sencilla: una estrategia de bolsa, con comprar y mantener el S&amp;P 500; una selección de mineras, con el fondo GDX. Los resultados descuentan costes, remuneran el efectivo y cargan intereses al capital prestado. Cada decisión usa solo la información disponible en su fecha.</p></div>
     </details>
     <details class="sreveal" id="suerte">
-      <summary>Cómo se descarta la suerte</summary>
-      <div class="body"><p>Se rehace la historia miles de veces barajando trozos de varios meses y se mira cuántas veces saldría algo igual de bueno sin que hubiera nada. Ese número es la p: 0,03 es difícil de explicar por suerte; 0,40 es lo normal cuando no hay nada.</p>
-<p>Con cientos de pruebas, algunas salen bien solo por insistir. Por eso el listón sube con el número de pruebas: de lo que aquí aparece marcado como demostrado, como mucho una de cada diez cosas debería ser falsa. En <a href="resumen.html">Resumen</a> hay que superar ese listón dos veces, entre las pruebas parecidas y entre todas a la vez.</p>
-<p>Si treinta empresas dan la misma señal el mismo día, no son treinta pruebas, son casi una. Las señales se cuentan por fechas y no por empresas. En mercados inventados sin ninguna ventaja, el método se equivoca entre el 9% y el 17% de las veces cuando promete un 10%.</p>
-<p>No todo se puede probar bien. Cuando solo hay datos de las empresas que hoy siguen en el índice, comprar caídas parece un gran negocio, porque las que cayeron y quebraron no están. Esos resultados van aparte.</p></div>
+      <summary>Significación estadística</summary>
+      <div class="body"><p>La incertidumbre se estima con remuestreo por bloques de varios meses, que conserva la autocorrelación de las series. Las señales simultáneas en varias empresas se agrupan por fecha, porque no son observaciones independientes.</p>
+<p>La corrección de Benjamini-Hochberg limita al 10% la proporción esperada de falsos positivos. Un resultado se marca como significativo si la supera dos veces: dentro de su grupo y en el conjunto de todas las pruebas. En simulaciones sin efecto, la tasa de error del método se sitúa entre el 9% y el 17%.</p>
+<p>Los contrastes realizados solo con empresas que siguen hoy en el índice tienen sesgo de supervivencia y se presentan aparte.</p></div>
     </details>
     <details class="sreveal" id="sharpe">
-      <summary>Qué es el Sharpe</summary>
-      <div class="body"><p>La rentabilidad por encima del tipo sin riesgo, dividida por su volatilidad: cuánto se cobra por cada sobresalto. La bolsa estadounidense ronda 0,6 en los últimos veinte años.</p></div>
+      <summary>Ratio de Sharpe</summary>
+      <div class="body"><p>Rentabilidad por encima del tipo sin riesgo, dividida por su volatilidad. La bolsa estadounidense ronda 0,6 en los últimos veinte años.</p></div>
     </details>
     <details class="sreveal" id="vivo">
-      <summary>Los registros en vivo</summary>
-      <div class="body"><p>Las carteras y las mineras se apuntan a primeros de mes; las compras de KONCORDE, cada día. Lo apuntado no se toca, y se valora comprando al primer cierre posterior. Si hay un error, se corrige la valoración y se dice aquí.</p></div>
+      <summary>Registro en vivo</summary>
+      <div class="body"><p>Las carteras y la selección de mineras se registran a primeros de mes; las señales de KONCORDE, a diario. Los registros no se modifican y se valoran desde el primer cierre posterior. Las correcciones de la valoración se detallan en esta página.</p></div>
     </details>
 
-    <h2 class="sreveal">Los errores, a la vista</h2>
+    <h2 class="sreveal">Correcciones</h2>
     <details class="sreveal" id="errores">
-      <summary>En qué nos hemos equivocado</summary>
-      <div class="body"><p>En enero de 2027 se revisó todo desde cero. Esto estaba mal:</p>
-<ul class="llana">
-<li><b>La estadística.</b> Se contaban como independientes cosas que ocurrían a la vez. Casi todos los hallazgos sobre figuras desaparecieron. La primera corrección también falló con las señales que llegan en los pánicos, y durante unas horas se dieron por buenos cuatro resultados que no lo eran.</li>
-<li><b>Las figuras.</b> Bastaban dos picos cualesquiera para trazar una línea. Se dibujaban unas veinte por empresa y año; con las reglas de los manuales, unas dos.</li>
-<li><b>KONCORDE.</b> Hasta diciembre de 2026 no se usó la fórmula de Blai5, sino una variante con otros pesos. Además, un fallo al guardar perdió seis meses de registro, que se reconstruyó con los mensajes fechados del canal.</li>
-<li><b>La volatilidad.</b> Se anunciaba un acierto de 0,93 que comparaba la previsión con los días ya pasados. Contra los siguientes es de 0,5. Además, el modelo se medía contra un rival flojo. Frente a una media que pesa más los últimos días, aporta en el S&amp;P 500 y casi nada en los metales.</li>
-<li><b>Los pares.</b> La distancia entre dos precios se calculaba encadenando relaciones de días distintos, y cualquier separación, por pequeña que fuera, abría la posición entera. Bien medido, apostar a que vuelven a juntarse sigue sin demostrar nada.</li>
-<li><b>Las carteras en vivo.</b> La de 60% bolsa y 40% bonos se valoraba como si fuera toda bolsa. A las carteras fijas se les cobraban unos 0,6 puntos al año de más en costes.</li>
-<li><b>Las mineras en vivo.</b> No se contaban las que salían de la selección. Decíamos que iba por delante del sector; iba por detrás. Las cuentas en rands de Harmony y DRDGOLD se leían como dólares.</li>
-<li><b>El aprendizaje automático.</b> Daba un resultado distinto cada día. Ahora es la media de cinco modelos.</li>
-<li><b>El canal.</b> Enviaba unos 75 mensajes al mes con señales que no anticipan nada.</li>
+      <summary>Enero de 2027</summary>
+      <div class="body"><ul class="llana">
+<li><b>Significación.</b> Las señales simultáneas se contaban como independientes. Al corregirlo, casi todos los resultados sobre figuras dejaron de ser significativos.</li>
+<li><b>Figuras.</b> Bastaban dos picos para trazar una línea. El 2 de enero se revisaron las reglas a la vista de los gráficos, sin consultar rentabilidades, y se repitieron los contrastes: valle centrado en los dobles techos y suelos, toques repartidos, ningún cierre a través de una línea, precio cotizado en lugar del ajustado por dividendos y escala logarítmica. Se añadió el plazo semanal.</li>
+<li><b>KONCORDE.</b> Hasta diciembre de 2026 se registró una variante con pesos distintos a los de la fórmula de Blai5. Un fallo al guardar perdió seis meses de registro, reconstruidos con los mensajes fechados del canal.</li>
+<li><b>Volatilidad.</b> La correlación publicada, 0,93, comparaba la previsión con los días ya pasados; con los siguientes es de 0,5. La referencia era demasiado débil: frente a la media exponencial, el GARCH mejora en el S&amp;P 500 y apenas en los metales.</li>
+<li><b>Pares.</b> El spread encadenaba coeficientes de días distintos y cualquier divergencia abría la posición completa.</li>
+<li><b>Carteras en vivo.</b> La cartera 60/40 se valoraba como si fuera toda bolsa, y las carteras fijas soportaban unos 0,6 puntos anuales de costes de más.</li>
+<li><b>Mineras en vivo.</b> No se contaban las que salían de la selección, que iba por detrás del sector y no por delante. Las cuentas en rands de Harmony y DRDGOLD se leían como dólares.</li>
+<li><b>Aprendizaje automático.</b> El resultado cambiaba en cada ejecución. Ahora es la media de cinco modelos.</li>
+<li><b>Canal.</b> Enviaba unos 75 mensajes al mes con señales sin capacidad predictiva.</li>
 </ul></div>
     </details>
     </section>

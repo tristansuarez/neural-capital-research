@@ -204,7 +204,7 @@ def evaluar_garch(sintetico=False, activo="oro"):
         "metal": activo,
         "color": color,
         "headline": {"valor": round(mejora, 1),
-                     "etiqueta": "Mejora frente a una media que pesa más los últimos días",
+                     "etiqueta": "Reducción del error a un día frente a la media exponencial",
                      "sufijo": "%", "decimales": 1},
         "significancia": {"p_valor": sig["p"], "ic90": sig["ic"],
                           "etiqueta": "mejora del error (%)"},
@@ -224,14 +224,10 @@ def evaluar_garch(sintetico=False, activo="oro"):
         "curva_nombre": "Volatilidad prevista",
         "curva_unidad": "%",
         "curva_base": round(float(np.nanmean(vr)), 1),
-        "curva_titulo": f"Volatilidad {ARTICULO[activo]}: prevista vs realizada",
-        "curva_sub": ("La línea de color es la volatilidad que el modelo anticipa para los 21 días siguientes; "
-                      "la otra, la que de verdad hubo en esos 21 días. Donde se separan, el modelo no vio venir "
-                      "el cambio: suele ocurrir al empezar los sustos, no al terminar. La línea de puntos es "
-                      "la volatilidad media."),
-        "nota": ("Prever la volatilidad no es prever la dirección: esto dice si el precio se moverá mucho, no "
-                 "hacia dónde. El rival es la media exponencial de RiskMetrics (factor 0,94), que no necesita modelo. Hasta "
-                 "enero de 2027 se usaba uno más flojo, la volatilidad del último mes, y la correlación publicada (0,93 "
+        "curva_titulo": f"Volatilidad {ARTICULO[activo]}: prevista y realizada",
+        "curva_sub": ("Volatilidad prevista para los 21 días siguientes y la observada después en esos 21 días. La línea de puntos es la media."),
+        "nota": ("La volatilidad mide la amplitud de los movimientos, no su dirección. La referencia es la media exponencial de RiskMetrics (factor 0,94), que no necesita modelo. Hasta "
+                 "enero de 2027 se usaba una más débil, la volatilidad del último mes, y la correlación publicada (0,93 "
                  "en oro) comparaba la previsión con los 21 días ya pasados."),
         "horizonte": _horizonte_garch(HZ_g, HZ_n, alpha_beta),
         "prevision": _prevision_actual(vals, fechas, RATIO, activo),
@@ -262,16 +258,15 @@ def _prevision_actual(vals, fechas, RATIO, activo="oro"):
     vol_lr = float(np.sqrt(max(lr, 1e-12)) * ANNUAL)
     vol_1d = puntos[0]["vol"]
     if vol_1d > vol_lr:
-        regimen = (f"Movido: la volatilidad está por encima de su media (~{vol_lr:.1f}%). "
-                   f"El modelo espera que se vaya calmando hacia ese nivel.")
+        regimen = (f"Alta: la volatilidad está por encima de su media (~{vol_lr:.1f}%). "
+                   f"El modelo prevé un descenso gradual hacia ese nivel.")
     else:
-        regimen = (f"Tranquilo: la volatilidad está por debajo de su media (~{vol_lr:.1f}%). "
-                   f"El modelo espera que repunte hacia ese nivel.")
+        regimen = (f"Baja: la volatilidad está por debajo de su media (~{vol_lr:.1f}%). "
+                   f"El modelo prevé un aumento gradual hacia ese nivel.")
     return {
         "titulo": f"Previsión actual de volatilidad {ARTICULO[activo]}",
         "color": COLOR_METAL[activo],
-        "sub": ("Volatilidad anualizada que el GARCH espera DESDE LA ÚLTIMA SESIÓN, para cada "
-                "horizonte. Es una estimación viva: cambia cada día con los datos nuevos."),
+        "sub": "Volatilidad anualizada por plazo, actualizada con cada sesión.",
         "fecha": fechas[-1].strftime("%Y-%m-%d"),
         "actual": vol_1d,
         "largo_plazo": round(vol_lr, 1),
@@ -297,14 +292,12 @@ def _horizonte_garch(HZ_g, HZ_n, alpha_beta):
     if not puntos:
         return None
     return {
-        "titulo": "Habilidad del GARCH según el horizonte",
-        "sub": ("Cuánto se equivoca menos que la media sencilla al prever la volatilidad MEDIA de los "
-                "próximos días, a cada plazo."),
+        "titulo": "Mejora del GARCH por horizonte",
+        "sub": "Reducción del error al prever la volatilidad media de los próximos días, frente a la media exponencial.",
         "unidad": "%",
         "puntos": puntos,
-        "nota": (f"La media sencilla supone que todo seguirá como está. El GARCH cuenta con que la volatilidad vuelve "
-                 f"poco a poco a su nivel de siempre (persistencia {alpha_beta:.2f}), y por eso su ventaja, si la hay, "
-                 "aparece en los plazos largos."),
+        "nota": (f"La media exponencial supone que la volatilidad actual se mantiene. El GARCH incorpora su regreso a la media "
+                 f"(persistencia {alpha_beta:.2f}), por lo que su mejora, si existe, aparece en los plazos largos."),
     }
 
 
@@ -348,12 +341,9 @@ def panel_metales(resultados):
         "metales": metales,
         "plazos": etiquetas,
         "prev_titulo": "Previsión actual de volatilidad por metal",
-        "prev_sub": ("Estructura de plazos que el GARCH espera hoy para cada metal (1 día → 1 año). "
-                     "La pendiente dice el régimen: si baja, el metal está movido y se espera calma; "
-                     "si sube, está tranquilo y se espera repunte."),
-        "hist_titulo": "Volatilidad realizada por metal (anualizada, 21 días)",
-        "hist_sub": ("La volatilidad que de verdad ocurrió en cada metal a lo largo del tiempo. "
-                     "Permite comparar quién es estructuralmente más nervioso."),
+        "prev_sub": "Estructura temporal del GARCH, de un día a un año. Pendiente negativa: volatilidad alta que tiende a bajar. Positiva: volatilidad baja que tiende a subir.",
+        "hist_titulo": "Volatilidad realizada por metal",
+        "hist_sub": "Anualizada, en ventanas de 21 días.",
         "unidad": "%",
         "nota": ("Industriales (cobre, paladio) suelen ser más volátiles que los refugios (oro). "
                  "El paladio, por su mercado pequeño y concentrado, es de los más extremos. "

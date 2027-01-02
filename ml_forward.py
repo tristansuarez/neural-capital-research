@@ -411,10 +411,8 @@ def evaluar_ml(sintetico=False):
         "curva_color": "#b48ad6",
         "curva_unidad": "×",
         "curva_base": 1.0,
-        "curva_titulo": "Capital acumulado: ML walk-forward vs comprar y mantener",
-        "curva_sub": ("Protocolo fijado de antemano: una sola configuración, entrenamiento solo con el "
-                      "pasado, reajuste periódico, operaciones no solapadas y costes aplicados. Si la línea "
-                      "de color no supera a la gris, el ML no aporta sobre comprar y mantener."),
+        "curva_titulo": "Capital acumulado: aprendizaje automático y comprar y mantener",
+        "curva_sub": "Una sola configuración fijada de antemano, entrenada solo con datos pasados, con operaciones no solapadas y costes.",
         "nota": (aviso_sup + cap + "Entrenamiento que avanza en el tiempo, sin mirar al futuro y con una única "
                  "configuración prefijada (probar muchas y quedarse con la mejor fabrica ganadores "
                  "falsos). Es la media de cinco modelos entrenados con fechas distintas: uno solo cambiaba de resultado "
