@@ -2,38 +2,60 @@
 <html lang="es">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Preguntar | Neural Capital Research</title>
-<meta name="description" content="Pregunta por una estrategia, una minera o un valor y te dice qué hay demostrado.">
-<meta name="theme-color" content="#eef2f1" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#1f2a2c" media="(prefers-color-scheme: dark)">
-<meta property="og:title" content="Preguntar | Neural Capital Research">
-<meta property="og:description" content="Pregunta por una estrategia, una minera o un valor y te dice qué hay demostrado.">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Neural Capital Research &middot; analista</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Alegreya+Sans:wght@400;500;700;800&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;700&family=JetBrains+Mono:wght@400;500;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="styles.css">
+<style>
+  .chat-hist{display:flex; flex-direction:column; gap:14px; margin:18px 0 16px}
+  .msg{max-width:100%; padding:14px 18px; border-radius:22px; font-size:15px; min-width:0}
+  .msg.tu{align-self:flex-end; max-width:85%; background:var(--panel2); border:1px solid var(--line)}
+  .msg.lab{align-self:stretch; background:var(--panel); border:1px solid var(--line)}
+  .informe h3{font-family:'Space Grotesk',sans-serif; font-size:18px; font-weight:600; margin-bottom:6px}
+  .informe h3 a{color:var(--text); text-decoration:none; border-bottom:1px solid var(--oro-dim)}
+  .informe h3 a:hover{color:var(--oro)}
+  .parte{display:grid; grid-template-columns:150px 1fr; gap:4px 18px; padding:10px 0; border-top:1px solid rgba(140,160,185,.1); color:#b6c1cd}
+  .parte>div{min-width:0} .parte>div:only-child{grid-column:1 / -1}
+  .parte b{color:var(--text)} .parte a{color:var(--si)}
+  .pt{font-size:13px; color:#8f9bab; padding-top:1px}
+  .enlace{all:unset; cursor:pointer; color:var(--si); font-size:13.5px; margin-right:10px; border-bottom:1px solid rgba(95,183,196,.35)}
+  .enlace:hover{color:var(--oro)} .enlace:focus-visible{outline:2px solid var(--oro)}
+  .comentario{margin-top:10px; padding:12px 14px; background:var(--panel2); border-radius:10px; color:#cbd5df}
+  .comentario .sub{font-size:12.5px; color:#e9a36f; margin-top:8px}
+  .comentario mark{background:none; color:#e9a36f; text-decoration:underline dotted}
+  .chat-form{display:flex; gap:10px; position:sticky; bottom:12px; z-index:5; background:var(--ink); padding:8px; margin:0 -8px; border-radius:999px}
+  .chat-form input{flex:1; min-width:0; background:#1a222d; border:1px solid rgba(140,160,185,.14); border-radius:999px; padding:14px 22px; color:var(--text); font-family:inherit; font-size:16px}
+  .chat-form input:focus{outline:none; border-color:var(--oro)}
+  .chat-form button{background:linear-gradient(180deg,#f0c258,#dfa733); color:#1b1608; border:0; border-radius:999px; padding:13px 24px; box-shadow:0 8px 20px -10px rgba(232,178,58,.8); transition:filter .2s ease, transform .18s ease; font-weight:600; cursor:pointer; font-family:inherit; font-size:15px}
+  .chips{display:flex; flex-wrap:wrap; gap:8px; margin:16px 0 0}
+    .cerebro{display:flex; flex-wrap:wrap; align-items:center; gap:10px 14px; margin-top:22px; padding-top:16px; border-top:1px solid var(--line); font-size:13.5px; color:#8f9bab}
+    .cerebro button:disabled{opacity:.5; cursor:default}
+  @media (max-width:640px){ .parte{grid-template-columns:1fr} .msg{padding:13px 14px} }
+</style>
 </head>
 <body data-page="analista">
-<div class="hoja">
-<header id="cab"></header>
-<main>
-<h1>Preguntar</h1>
-<p class="lead">Una materia prima, una empresa, una estrategia. Te digo cómo está, qué hay demostrado y qué puede ser suerte.</p>
-<div class="hist" id="hist" aria-live="polite"></div>
-<form class="chat-form" id="form">
-<input id="preg" type="text" autocomplete="off" aria-label="Tu pregunta" placeholder="Escribe aquí">
-<button type="submit">Preguntar</button>
-</form>
-<p class="nota" id="ejemplos"></p>
-<div class="cerebro">
-<p>Las respuestas salen de los datos publicados, sin inventar nada. Si quieres, un modelo de lenguaje pequeño puede comentarlas. Se descarga una vez (unos 700 MB) y funciona dentro de tu navegador.</p>
-<p><button class="enlace" id="cerebro-btn" type="button">Activar el comentario</button> <span id="cerebro-estado"></span></p>
-</div>
-</main>
-<footer></footer>
-</div>
-<script src="app.js"></script>
-<script src="analista.js"></script>
+
+  <div id="topnav"></div>
+
+  <div class="wrap" style="max-width:880px">
+    <h1 class="model-title">Analista</h1>
+    <p class="lead">Pregunta por una materia prima, una empresa o una estrategia. Te digo c&oacute;mo est&aacute;, qu&eacute; hay demostrado y qu&eacute; puede ser suerte.</p>
+    <div class="chips" id="chips"></div>
+    <div class="chat-hist" id="hist" aria-live="polite"></div>
+    <form class="chat-form" id="form">
+      <input id="preg" type="text" autocomplete="off" aria-label="Tu pregunta" placeholder="&iquest;C&oacute;mo est&aacute; el cobre?">
+      <button type="submit">Preguntar</button>
+    </form>
+    <div class="cerebro">
+      <button id="cerebro-btn" type="button">Activar comentario con IA</button>
+      <span id="cerebro-estado">Opcional. La primera vez descarga unos 700 MB y funciona en tu navegador, sin enviar nada fuera. Es un modelo peque&ntilde;o: las cifras que no consten en la respuesta salen subrayadas.</span>
+    </div>
+    <footer><div>Contenido educativo. No es recomendaci&oacute;n de inversi&oacute;n.</div></footer>
+  </div>
+
+  <script src="app.js"></script>
+  <script src="analista.js"></script>
 </body>
 </html>

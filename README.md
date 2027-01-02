@@ -22,7 +22,7 @@ Contenido educativo. **No es recomendación de inversión** y todas las operacio
 | Registros diarios | `escaner.py` (compras KONCORDE), `koncorde_ventas.py`, `par_plata_registro.py` |
 | Qué mirar | `radar.py`: la lista de la semana, lo único que escribe en el canal; `avisos.py` en común |
 | Archivo | `archivo/`: mensajes antiguos del canal y registros que ya no se usan |
-| Web | `index.html` (qué mirar), `resumen.html` (qué funciona), `vivo.html`, `visor.html`, `analista.html`, `metodologia.html`, `lab.html`, `rentabilidades.html`; todo lo común en `app.js` y `styles.css` |
+| Web | `index.html` (entrada), `resumen.html` (la lista de la semana y qué queda en pie), `lab.html`, `visor.html`, `rentabilidades.html`, `analista.html`, `metodologia.html`; todo lo común en `app.js` y `styles.css` |
 
 ## Automatización (GitHub Actions)
 

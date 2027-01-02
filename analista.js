@@ -124,7 +124,7 @@ function informeLote(e){
 /** La lista de la semana. */
 function informeRadar(tk){
   const it=(RADAR.items||[]).filter(x=>!tk||x.ticker===tk);
-  return {titulo:'Qué mirar esta semana', url:'index.html', fuente:'Qué mirar', partes: it.length ? [...it.map(x=>[x.nombre, esc(x.frase)]), ['','Casi siempre hay una noticia detrás. Esto dice dónde mirar, no qué comprar.']] : [['','Esta semana no ha pasado nada fuera de lo normal.']]};
+  return {titulo:'Qué mirar esta semana', url:'resumen.html', fuente:'Qué mirar', partes: it.length ? [...it.map(x=>[x.nombre, esc(x.frase)]), ['','Casi siempre hay una noticia detrás. Esto dice dónde mirar, no qué comprar.']] : [['','Esta semana no ha pasado nada fuera de lo normal.']]};
 }
 /** Cómo está un valor de los que se dibujan: precio, recorrido, niveles cercanos y si esta semana destaca. */
 function partesValor(tk){
@@ -178,7 +178,7 @@ function informeGlobal(){
   const g=DOC.global, fav=g.supervivientes.filter(x=>x.favor), lim=fav.filter(x=>!x.alerta), vol=lim.filter(x=>/^garch_/.test(x.id)), otr=lim.filter(x=>!/^garch_/.test(x.id)), con=g.supervivientes.filter(x=>!x.favor);
   const lista = a => { const m=new Map(); a.forEach(x=>{ if(!m.has(x.nombre)) m.set(x.nombre,[]); m.get(x.nombre).push(conUnidad(x.medida,x.valor)); });
     return [...m].map(([n,v])=>`<b>${esc(corto(n))}</b>: ${v.join(', ')}`).join('.<br>'); };
-  return {titulo:'Qué funciona', url:'resumen.html', fuente:'Resumen', partes:[
+  return {titulo:'Qué queda en pie', url:'resumen.html', fuente:'Resumen', partes:[
     ['La cuenta', `${N(g.pruebas,0)} pruebas. Corregidas por haber hecho tantas, ${fav.length} salen a favor y ${con.length} en contra.`],
     ['A favor', (vol.length?'En el S&P 500, el modelo prevé cuánto se moverá mejor que una media sencilla. ':'')+(otr.length?'<br>'+lista(otr)+'.':'Nada más sin sesgos conocidos.')],
     ['En contra', con.length?lista(con)+'.':'Nada.'],
@@ -289,7 +289,7 @@ function responderInforme(q){
 
 // ---------- Conversación ----------
 function burbuja(cls,html,quieta){ const d=document.createElement('div'); d.className='msg '+cls; d.innerHTML=html; $('hist').appendChild(d); castellano(d); acomoda(d); if(!quieta) d.scrollIntoView({behavior:'smooth',block:'start'}); return d; }
-const pintaInforme = i => `<h3>${i.url?`<a href="${i.url}">${esc(i.titulo)}</a>`:esc(i.titulo)}</h3>`+i.partes.map(([t,h])=>`<div class="parte">${t?`<b>${t}${/[?.]$/.test(t)?'':'.'}</b> `:''}${h}</div>`).join('');
+const pintaInforme = i => `<h3>${i.url?`<a href="${i.url}">${esc(i.titulo)}</a>`:esc(i.titulo)}</h3>`+i.partes.map(([t,h])=>`<div class="parte">${t?`<div class="pt">${t}</div>`:''}<div>${h}</div></div>`).join('');
 const SALUDO=/^\s*(hola|buenas|buenos dias|buenas tardes|buenas noches|hey|que tal|hola que tal|gracias|ok|vale)[\s!.,?]*$/;
 let ocupado=false;
 async function responder(q){
@@ -341,7 +341,7 @@ async function comentar(q,inf,d){
 
 document.addEventListener('DOMContentLoaded', ()=>{
   if(!$('hist')) return;
-  $('ejemplos').innerHTML = 'Por ejemplo: '+['¿Qué miro esta semana?','¿Cómo está el cobre?','¿Qué funciona?','¿Qué estrategia cae menos?'].map(t=>`<button type="button" class="enlace" data-q="${t}">${t}</button>`).join(', ')+'.';
+  $('chips').innerHTML = ['¿Qué miro esta semana?','¿Cómo está el cobre?','¿Qué funciona?','¿Qué estrategia cae menos?'].map(t=>`<button type="button" data-q="${t}">${t}</button>`).join('');
   $('form').addEventListener('submit',e=>{ e.preventDefault(); const q=$('preg').value.trim(); if(q){ $('preg').value=''; responder(q); } });
   document.addEventListener('click',e=>{ const b=e.target.closest('[data-q]'); if(b) responder(b.dataset.q); });
   $('cerebro-btn').addEventListener('click',activar);

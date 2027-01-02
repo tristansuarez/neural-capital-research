@@ -167,7 +167,7 @@ def mensaje(doc):
     partes = ["<b>Qué mirar esta semana</b>\n" + _semana(a, b)]
     for x in doc["items"]:
         quien = f"<b>{html.escape(x['nombre'])}</b>" + ("" if x["clase"] == "materia" else f" ({x['ticker']}, {x['sector']})")
-        partes.append(f"{quien}\n{html.escape(x['frase'])}\n<a href=\"{avisos.WEB}/#{x['ticker']}\">Gráfico</a>  <a href=\"{noticias(x)}\">Noticias</a>")
+        partes.append(f"{quien}\n{html.escape(x['frase'])}\n<a href=\"{avisos.WEB}/resumen.html#{x['ticker']}\">Gráfico</a>  <a href=\"{noticias(x)}\">Noticias</a>")
     partes.append("Casi siempre hay una noticia detrás: búscala antes que nada. Esto dice dónde mirar, no qué comprar.")
     return "\n\n".join(partes)
 

@@ -2,27 +2,24 @@
 <html lang="es">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Gráficos | Neural Capital Research</title>
-<meta name="description" content="Niveles, líneas de tendencia y figuras sobre el precio, con las reglas de los manuales.">
-<meta name="theme-color" content="#eef2f1" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#1f2a2c" media="(prefers-color-scheme: dark)">
-<meta property="og:title" content="Gráficos | Neural Capital Research">
-<meta property="og:description" content="Niveles, líneas de tendencia y figuras sobre el precio, con las reglas de los manuales.">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Neural Capital Research &middot; visor de gráficos</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Alegreya+Sans:wght@400;500;700;800&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;700&family=JetBrains+Mono:wght@400;500;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="styles.css">
 </head>
 <body data-page="visor">
-<div class="hoja">
-<header id="cab"></header>
-<main>
-<p class="aviso" id="aviso" hidden></p>
-<div id="app"><p class="nota" style="margin-top:40px">Cargando los datos…</p></div>
-</main>
-<footer></footer>
-</div>
-<script src="app.js"></script>
+
+  <div id="topnav"></div>
+
+  <div class="wrap">
+    <div class="meta" id="meta" style="margin-top:18px"></div>
+    <div class="aviso" id="aviso" style="display:none"><span id="aviso-txt"></span></div>
+    <div id="app">cargando&hellip;</div>
+    <footer><div>Contenido educativo. No es recomendaci&oacute;n de inversi&oacute;n.</div></footer>
+  </div>
+
+  <script src="app.js"></script>
 </body>
 </html>
