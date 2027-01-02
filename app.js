@@ -633,7 +633,7 @@ function dibuja(d, alFinal){
   const i0 = Math.max(0,Math.floor(rollo.scrollLeft/(A/n))), i1 = Math.min(n,Math.ceil((rollo.scrollLeft+W-R)/(A/n))), vis = A>W-R+1 ? vs.slice(i0,i1) : vs;
   let lo = Math.min(...vis.map(v=>v[2])), hi = Math.max(...vis.map(v=>v[1]));
   const lo0 = lo, hi0 = hi; vivos.forEach(f=>[f.nivel].forEach(y=>{ if(y>lo0*.85 && y<hi0*1.18){ lo=Math.min(lo,y); hi=Math.max(hi,y); } }));
-  const aire = Math.log(hi/lo)*.07||.02, a0 = Math.log(lo)-aire, a1 = Math.log(hi)+aire, w = A/n, X = i=>(i+.5)*w, Y = p=>T+(1-(Math.log(p)-a0)/(a1-a0))*(H-T-B);
+  const aire = Math.log(hi/lo)*(movil?.11:.08)||.02, a0 = Math.log(lo)-aire, a1 = Math.log(hi)+aire, w = A/n, X = i=>(i+.5)*w, Y = p=>T+(1-(Math.log(p)-a0)/(a1-a0))*(H-T-B);
   Object.assign(V,{w,H,Y});
   // ejes
   const mp = marcasPrecio(Math.exp(a0),Math.exp(a1)), ancha = Math.exp(a1-a0)>3.2, dec = mp.some(p=>Math.abs(p-Math.round(p))>1e-9) ? (mp.some(p=>Math.abs(p*10-Math.round(p*10))>1e-9)?2:1) : 0;
