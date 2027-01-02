@@ -6,7 +6,7 @@ volobjetivo.py — Tres hipótesis nuevas, cada una con su razón previa.
       la cartera constante: cuando el mercado se agita, reducir; cuando se calma,
       aumentar. RAZÓN: no requiere predecir dirección, solo volatilidad — y este
       laboratorio ya demostró que la volatilidad SÍ es predecible (el GARCH bate
-      al modelo ingenuo en los cinco metales). Es la aplicación directa de eso. Además la volatilidad agrupa (los días agitados van
+      al modelo ingenuo en los metales y en el S&P 500). Es la aplicación directa de eso. Además la volatilidad agrupa (los días agitados van
       juntos), así que la señal es persistente.
 
   V2. MOMENTUM ENTRE CLASES DE ACTIVO. Cada mes, mantener las 3 clases con mejor
@@ -93,7 +93,7 @@ def evaluar(sintetico=False):
               ("Escalar la exposición para mantener la volatilidad constante: reducir cuando el "
                "mercado se agita, aumentar cuando se calma. No predice dirección, solo volatilidad "
                "—y este laboratorio ya demostró que la volatilidad SÍ es predecible (el GARCH bate al "
-               "modelo ingenuo en los cinco metales)—. El apalancamiento paga el tipo corto + 50 pb. "
+               "modelo ingenuo en los metales y en el S&P 500)—. El apalancamiento paga el tipo corto + 50 pb. "
                f"Exposición media {expo_media:.2f}× (1,0 = totalmente invertido)."),
               "#5fb7c4", est_v1, spy, "S&P 500", rf)
     if b:

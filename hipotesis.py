@@ -16,7 +16,7 @@ Cada hipótesis se formula ANTES de mirar los datos, con su razón económica:
       enero por ventas fiscales de diciembre; «sell in May» por flujos estivales).
 
 Todas se miden como EXCESO sobre la tasa base del propio valor, fuera de muestra,
-y se corrigen CONJUNTAMENTE por multiple-testing (Benjamini-Hochberg): probar
+y se corrigen CONJUNTAMENTE por pruebas múltiples (Benjamini-Hochberg): probar
 varias hipótesis sube el listón de todas. El veredicto se acepta tal cual.
 NO es asesoramiento financiero.
 """
@@ -42,7 +42,7 @@ def _panel(sintetico=False):
                             columns=[f"SYN{i}" for i in range(k)])
     import datetime as dt
     import yfinance as yf
-    import escaner_senales_telegram as esc
+    import escaner as esc
     inicio = (dt.date.today() - dt.timedelta(days=int(ANOS * 365.25))).isoformat()
     tickers = esc.obtener_sp500()[:N_TICKERS]
     cierres = {}
@@ -129,80 +129,27 @@ def _medir_estacional(px):
             "puntos": pts}
 
 
-def _boot_simple(x, n_boot=3000, seed=13):
-    x = np.asarray(x, float); x = x[np.isfinite(x)]
-    k = len(x)
-    if k < 8:
-        return None
-    rng = np.random.default_rng(seed)
-    ms = np.array([x[rng.integers(0, k, k)].mean() for _ in range(n_boot)])
-    lo, hi = np.percentile(ms, [5, 95]); m = float(np.mean(x))
-    return {"n": k, "media": round(m, 2), "ic": [round(float(lo), 2), round(float(hi), 2)],
-            "p": round(es.p_dos_colas(ms), 4), "positivos": int(np.sum(x > 0))}
-
-
-def robustez_reversion(px, h=63, umbral=-0.10, w=5, lb=15, coste_pct=1.0):
-    """Torturas para H2, las mismas que mataron al VIX y al ML:
-    episodios independientes, costes de spread, sin crisis y fuera de muestra."""
-    from collections import Counter
-    fechas = [d.strftime("%Y-%m-%d") for d in px.index]
-    bruto, por_fecha = [], {}
+def reversion_por_meses(px, h=63, umbral=-0.10, w=5, lb=15, coste_pct=1.0):
+    """H2 a 3 meses contando cada mes UNA vez, porque las caídas fuertes llegan juntas en los pánicos.
+    Devuelve filas (descripción, resultado de boot_media) o None."""
+    por_mes = {}
     for tk in px.columns:
         s = px[tk].dropna()
         c = s.values
         if len(c) < 300:
             continue
-        idx = [fechas[px.index.get_loc(d)] if d in px.index else None for d in s.index]
-        m = len(c)
-        base = float(np.nanmean(c[h:] / c[:-h] - 1.0))
-        last = -10 ** 9
-        for i in range(w + lb, m - h):
-            if (c[i] / c[i - w] - 1.0) <= umbral and (i - last) >= lb:
+        base, last = float(np.nanmean(c[h:] / c[:-h] - 1.0)), -10 ** 9
+        for i in range(w + lb, len(c) - h):
+            if c[i] / c[i - w] - 1.0 <= umbral and i - last >= lb:
                 last = i
-                ex = (c[i + h] / c[i] - 1.0 - base) * 100.0
-                bruto.append(ex)
-                f = idx[i]
-                if f:
-                    por_fecha.setdefault(f[:7], []).append(ex)   # agrupa por mes
-
-    if len(bruto) < 40:
+                por_mes.setdefault(s.index[i].strftime("%Y-%m"), []).append((c[i + h] / c[i] - 1.0 - base) * 100.0)
+    x = np.array([np.mean(por_mes[m]) for m in sorted(por_mes)])
+    if len(x) < 60:
         return None
-    res = {}
-    res["bruto"] = _boot_simple(np.array(bruto))
-    res["neto"] = _boot_simple(np.array(bruto) - coste_pct)      # coste de spread ida+vuelta
-
-    # EPISODIOS: un dato por mes-calendario (los eventos se agrupan en pánicos)
-    meses = sorted(por_fecha.keys())
-    ep = np.array([float(np.mean(por_fecha[mm])) for mm in meses])
-    res["episodios"] = _boot_simple(ep)
-    res["episodios_neto"] = _boot_simple(ep - coste_pct)
-    res["n_meses"] = len(meses)
-    res["anios"] = len(Counter(mm[:4] for mm in meses))
-
-    def _crisis(mm):
-        return ("2008-08" <= mm <= "2009-06") or ("2020-02" <= mm <= "2020-06") or ("2022-01" <= mm <= "2022-10")
-    sin = np.array([float(np.mean(por_fecha[mm])) for mm in meses if not _crisis(mm)])
-    res["sin_crisis"] = _boot_simple(sin) if len(sin) >= 8 else None
-
-    mid = len(ep) // 2
-    res["primera"] = _boot_simple(ep[:mid]) if mid >= 8 else None
-    res["segunda"] = _boot_simple(ep[mid:]) if len(ep) - mid >= 8 else None
-    res["por_anio"] = dict(sorted(Counter(mm[:4] for mm in meses).items()))
-
-    # Sensibilidad al coste: ¿a partir de qué coste total deja de ser rentable?
-    niveles = [0.0, 0.10, 0.25, 0.50, 0.75, 1.00, 1.50, 2.00]
-    sens = []
-    for cst in niveles:
-        r = _boot_simple(ep - cst)
-        if r:
-            sens.append({"coste": cst, "media": r["media"], "ic": r["ic"], "p": r["p"]})
-    res["sensibilidad"] = sens
-    umbral_break = None
-    for s in sens:
-        if s["p"] > 0.10:
-            umbral_break = s["coste"]; break
-    res["coste_limite"] = umbral_break
-    return res
+    med = len(x) // 2
+    filas = [("Un dato por mes", x), (f"Un dato por mes, menos un {coste_pct:.0f}% de costes", x - coste_pct),
+             ("Primera mitad de la historia", x[:med]), ("Segunda mitad", x[med:])]
+    return [(t, es.boot_media(y, bloque=4, minimo=24, dec=2)) for t, y in filas]
 
 
 def backtest_hipotesis(sintetico=False):
@@ -229,59 +176,24 @@ def backtest_hipotesis(sintetico=False):
     if not bloques:
         return None
 
-    # Corrección CONJUNTA por multiple-testing sobre TODAS las celdas probadas
+    # Corrección CONJUNTA por pruebas múltiples sobre TODAS las celdas probadas
     n_celdas, favor, contra = es.cerrar_lote(bloques)
 
     for b in bloques:
         b["nombre"] = f"{b['nombre']} · {b['n_eventos']} eventos"
 
-    # Torturas sobre H2 (la única candidata seria): el mismo escrutinio que mató al VIX
+    meses = reversion_por_meses(px)
     rob_txt = ""
-    try:
-        rb = robustez_reversion(px)
-    except Exception:
-        rb = None
-    if rb:
-        def _f(x):
-            return (f"{x['media']:+.2f}% (IC90 {x['ic']}, p={x['p']}, n={x['n']})"
-                    if x else "—")
-        rob_txt = (
-            "<br><br><b>Escrutinio de H2 (reversión a 3 meses) — las mismas pruebas que tumbaron "
-            "otros hallazgos de este laboratorio:</b>"
-            f"<br>• Por evento, bruto: {_f(rb['bruto'])}"
-            f"<br>• <b>Por evento, neto de 1% de costes</b> (spread ancho tras desplome): {_f(rb['neto'])}"
-            f"<br>• <b>Por EPISODIO independiente</b> (un dato por mes; los desplomes se agrupan en "
-            f"pánicos, así que esta es la unidad real): {_f(rb['episodios'])} — "
-            f"{rb['n_meses']} meses distintos en {rb['anios']} años"
-            f"<br>• Por episodio, <b>neto de costes</b>: {_f(rb['episodios_neto'])}"
-            f"<br>• <b>Sin crisis</b> (2008, 2020, 2022): {_f(rb['sin_crisis'])}"
-            f"<br>• <b>Fuera de muestra</b>: 1ª mitad {_f(rb['primera'])} · 2ª mitad {_f(rb['segunda'])}"
-            f"<br>• Reparto por año: {rb['por_anio']}")
-        if rb.get("sensibilidad"):
-            filas = "".join(
-                f"<tr><td>{s['coste']:.2f}%</td>"
-                f"<td class='{'pos' if s['media']>0 else 'neg'}'>{s['media']:+.2f}%</td>"
-                f"<td class='est-obs'>{s['ic']}</td>"
-                f"<td class='{'pos' if s['p']<=0.10 else 'est-obs'}'>{s['p']}</td></tr>"
-                for s in rb["sensibilidad"])
-            lim = rb.get("coste_limite")
-            lim_txt = (f"Deja de ser distinguible del azar a partir de un coste total del "
-                       f"<b>{lim:.2f}%</b> por operación."
-                       if lim is not None else
-                       "Aguanta en todo el rango de costes evaluado (hasta 2%).")
-            rob_txt += (
-                "<br><br><b>Sensibilidad al coste (por episodio, a 3 meses):</b> comisión + spread + "
-                "slippage, ida y vuelta. La comisión de un bróker moderno es ~0,05-0,1%; el resto es "
-                "spread y slippage, que no dependen del bróker."
-                "<div class='ops-scroll' style='margin-top:8px'><table class='ops'>"
-                "<thead><tr><th>Coste total</th><th>Exceso neto</th><th>IC 90%</th><th>p</th></tr></thead>"
-                f"<tbody>{filas}</tbody></table></div>"
-                f"<div class='ch-sub' style='margin-top:8px'>{lim_txt} Cada cual puede situarse en la "
-                f"fila que corresponda a su estructura de costes real.</div>")
-        rob_txt += (
-            "<br><i>Si aguanta por episodio, neto de costes y sin crisis, es un hallazgo real. "
-            "Si se cae al pasar a episodios, era pseudo-replicación (muchos días del mismo pánico "
-            "contados como datos independientes).</i>")
+    if meses:
+        filas = "".join(f"<tr><td>{t} ({r['n']} meses)</td><td>{r['m']:+.2f}%</td><td class='est-obs'>[{r['ic'][0]}; "
+                        f"{r['ic'][1]}]</td><td>{r['p']}</td></tr>" for t, r in meses if r)
+        firme = meses[0][1] and meses[0][1]["p"] <= 0.10
+        rob_txt = ("<br><br><b>¿Aguanta H2 si cada mes cuenta una sola vez?</b> Las caídas fuertes llegan juntas en los "
+                   "pánicos, así que muchas de ellas son el mismo suceso repetido. A 3 meses: "
+                   "<div class='ops-scroll' style='margin:8px 0'><table class='ops'><thead><tr><th>Cómo se cuenta</th>"
+                   f"<th>Ventaja</th><th>IC 90%</th><th>p</th></tr></thead><tbody>{filas}</tbody></table></div>"
+                   + ("Sí, aunque sigue pesando el sesgo de supervivencia." if firme else
+                      "No: así contada, la reversión cabe en el azar."))
 
     return {
         "id": "hipotesis_clasicas",

@@ -51,14 +51,19 @@
       <div class="body">La única prueba que no se puede trucar: escribir la decisión antes de conocer el resultado. Las carteras y las mineras se registran a primeros de mes; KONCORDE, cada día. Todo queda en archivos públicos que no se retocan. Se valoran comprando al primer cierre posterior al registro, con dividendos y costes. Hasta los 24 meses no se calcula ningún p-valor de las carteras ni de las mineras, porque no significaría nada.</div>
     </details>
 
+    <details class="sreveal" id="canal">
+      <summary>Cuándo escribe el canal de Telegram <span class="chev">▶</span></summary>
+      <div class="body">Solo en tres casos, unas quince veces al año: al empezar el mes, con los cambios de las carteras registradas y cómo van; cuando la volatilidad prevista del S&amp;P 500 o del oro da un salto, y cuando vuelve a lo normal; y cuando algo entra o sale de lo demostrado y se mantiene así una semana. Hasta enero de 2027 enviaba unos 75 mensajes al mes, casi todos señales que este mismo laboratorio demuestra que no anticipan nada. KONCORDE se sigue registrando cada día, en silencio.</div>
+    </details>
+
     <h2 class="sreveal" id="como-se-mide">Cómo se mide el azar</h2>
     <details class="sreveal">
       <summary>Bloques de meses <span class="chev">▶</span></summary>
       <div class="body">Para saber cuánto podría haber cambiado un resultado por suerte se rehace la historia miles de veces barajando trozos de varios meses seguidos. Por trozos y no mes a mes, porque los meses malos vienen juntos y separarlos haría parecer que el riesgo es menor.</div>
     </details>
     <details class="sreveal">
-      <summary>Rotación, para las señales <span class="chev">▶</span></summary>
-      <div class="body">Si treinta acciones dan la misma señal el mismo día, no son treinta pruebas: son casi una. Para no engañarse, se desplazan <b>todas las señales a la vez</b> por el calendario y se mira si en su sitio real rinden más que en los demás. En mercados simulados sin ninguna señal, el método anterior encontraba «hallazgos» el 22% de las veces cuando prometía un 10%; este, entre el 10% y el 14%.</div>
+      <summary>Señales que llegan juntas <span class="chev">▶</span></summary>
+      <div class="body">Si treinta acciones dan la misma señal el mismo día, no son treinta pruebas: son casi una. Y si la señal salta en los pánicos, cae justo en los días en que todo se mueve más. Por eso se junta primero lo que ocurre en cada fecha y el error se mide por tramos de calendario, de dos maneras; se publica la más exigente. En mercados simulados sin ninguna ventaja, con rachas de volatilidad como las reales, da falsos hallazgos entre el 9% y el 17% de las veces cuando promete un 10%, y entre el 0,5% y el 2,5% cuando promete un 1%.</div>
     </details>
     <details class="sreveal">
       <summary>Controles negativos <span class="chev">▶</span></summary>
@@ -68,7 +73,7 @@
     <h2 class="sreveal" id="los-modelos">Los modelos</h2>
     <details class="sreveal">
       <summary>GARCH: prever la volatilidad <span class="chev">▶</span></summary>
-      <div class="body">Los días movidos vienen seguidos de días movidos. Un GARCH aprovecha eso para anticipar <b>cuánto</b> se moverá un activo, nunca hacia dónde. Es el resultado más sólido del laboratorio: en los cinco metales su error es menor que el de suponer que todo seguirá como el último mes, y la ventaja crece con el plazo.</div>
+      <div class="body">Los días movidos vienen seguidos de días movidos. Un GARCH aprovecha eso para anticipar <b>cuánto</b> se moverá un activo, nunca hacia dónde. Es el resultado más sólido del laboratorio: en los metales y en el S&amp;P 500 su error es menor que el de suponer que todo seguirá como el último mes, y la ventaja crece con el plazo.</div>
     </details>
     <details class="sreveal">
       <summary>Volatilidad objetivo <span class="chev">▶</span></summary>
@@ -84,7 +89,7 @@
     </details>
     <details class="sreveal">
       <summary>Figuras técnicas <span class="chev">▶</span></summary>
-      <div class="body">Reglas fijas que reconocen rupturas, dobles techos, líneas de tendencia y compresiones. Una figura solo cuenta cuando su último pivote ya está confirmado, varias velas después: dibujarla antes es mirar al futuro. Ninguna demuestra ventaja; las rupturas de resistencia, de hecho, tendieron a salir al revés.</div>
+      <div class="body">Reglas fijas que reconocen rupturas, dobles techos, líneas de tendencia y compresiones. Una figura solo cuenta cuando su último pivote ya está confirmado, varias velas después: dibujarla antes es mirar al futuro. Ninguna demuestra ventaja, ni en velas de una hora, ni diarias, ni mensuales.</div>
     </details>
     <details class="sreveal">
       <summary>Pares (oro-plata, platino-paladio, sectores) <span class="chev">▶</span></summary>
@@ -136,13 +141,24 @@
       <summary>Enero de 2027: revisión completa <span class="chev">▶</span></summary>
       <div class="body">Se revisó todo el código y la estadística. Lo que estaba mal:
         <ul>
-          <li><b>Estadística.</b> Siete módulos remuestreaban meses sueltos aunque aquí se decía que eran bloques, y los estudios de señales contaban como independientes las que ocurrían el mismo día. Con el método correcto, las figuras diarias pasan de 10 hallazgos a 2, las de una hora de 8 a 0, y las mensuales de 5 a 0.</li>
+          <li><b>Estadística.</b> Siete módulos remuestreaban meses sueltos aunque aquí se decía que eran bloques, y los estudios de señales contaban como independientes las que ocurrían el mismo día. Con el método correcto, las figuras diarias pasan de 10 hallazgos a 0, las de una hora de 8 a 0, y las mensuales de 5 a 1, en contra.</li>
           <li><b>Sharpe.</b> No descontaba el tipo sin riesgo, y el efectivo rendía cero. Las dos cosas distorsionaban la comparación entre estrategias con más y menos bolsa.</li>
           <li><b>Mirar al futuro.</b> Las figuras se contaban antes de que su último pivote estuviera confirmado, y la compresión elegía el punto de partida sabiendo si acabaría rompiendo.</li>
           <li><b>GARCH.</b> La correlación de 0,93 entre previsión y realidad comparaba la previsión con los 21 días ya pasados. Contra los 21 siguientes es mucho menor. La mejora del error no estaba afectada.</li>
           <li><b>Carteras en vivo.</b> La 60/40 se valoraba como si fuera 100% bolsa.</li>
           <li><b>Mineras en vivo.</b> Solo contaban las que repetían al mes siguiente, así que tres salidas no aparecían. Publicábamos que la selección iba por delante de GDX; en realidad iba por detrás. Además, las cuentas en rands de HMY y DRD se leían como dólares.</li>
           <li><b>KONCORDE en vivo.</b> Un fallo al guardar hizo que durante seis meses la página mostrara cero señales y que nunca se avisara de una salida. El registro se reconstruyó con los mensajes fechados del canal.</li>
+        </ul></div>
+    </details>
+    <details class="sreveal">
+      <summary>2 de enero de 2027: la revisión, revisada <span class="chev">▶</span></summary>
+      <div class="body">Al repasar la revisión anterior aparecieron fallos, uno de ellos introducido por ella:
+        <ul>
+          <li><b>Señales que llegan en los pánicos.</b> La prueba nueva se había comprobado en mercados simulados sin rachas de volatilidad. Con ellas, encontraba «hallazgos» el 30% de las veces cuando prometía un 10%. Durante unas horas se dieron por demostrados cuatro resultados que no lo están: las rupturas de resistencia a 2 y 3 meses, y la reversión tras caídas a 1 y 3 meses.</li>
+          <li><b>Carteras de pesos fijos.</b> Tres experimentos les cobraban cada mes el coste de cambiar la cartera entera, en lugar de lo poco que se mueve al reequilibrar: unos 0,6 puntos al año de más. La permanente pasa de un 7,3% a un 7,9% anual, y bolsa con una cuarta parte en oro, de un 9,8% a un 10,4%.</li>
+          <li><b>Machine learning.</b> El resultado cambiaba de un día para otro porque un solo modelo de árboles es inestable. Ahora es la media de cinco.</li>
+          <li><b>Volatilidad del S&amp;P 500.</b> La cartera de volatilidad objetivo da por hecho que se puede prever, y no se había probado. Se ha probado: se puede.</li>
+          <li><b>El canal.</b> Diez avisos se habían enviado dos veces, y casi todos contaban señales sin valor demostrado. <a href="#canal">Ahora solo escribe cuando hay algo que contar</a>.</li>
         </ul></div>
     </details>
 

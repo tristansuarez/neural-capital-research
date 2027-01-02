@@ -13,13 +13,15 @@ Contenido educativo. **No es recomendación de inversión** y todas las operacio
 | Qué | Archivos |
 |---|---|
 | Orquestador | `run_lab.py` ejecuta todos los experimentos y escribe `resultados.json` y `graficos.json` |
-| Estadística común | `estadistica.py`: bootstrap de bloque, prueba de rotación, Sharpe sobre el tipo sin riesgo, FDR |
+| Estadística común | `estadistica.py`: bootstrap de bloque, prueba de señales por tramos de calendario, Sharpe sobre el tipo sin riesgo, FDR |
 | Datos | `data.py` (Yahoo, con Stooq y caché de respaldo), `config.py` |
 | Estrategias | `volobjetivo*.py`, `momentum_tsm.py`, `hipotesis2.py`, `macro_rotacion.py`, `combinaciones.py`, `cartera.py`, `primas.py`, `mineras.py`, `ml_forward.py` |
 | Señales | `hipotesis.py`, `sentimiento.py`, `figuras.py`, `pauta_techo.py`, `pares_sectores.py`, `horizonte.py`, `models/` + `validation.py` |
 | Volatilidad | `garch_forward.py`, `implied_vol.py` |
 | Registros en vivo | `forward_carteras.py`, `forward_mineras.py`, `koncorde_forward.py`, valorados con `registro.py` |
-| Bots de Telegram | `escaner_senales_telegram.py` y `senal_*.py`, con `avisos.py` en común |
+| Registros diarios | `escaner.py` (compras KONCORDE), `koncorde_ventas.py`, `par_plata_registro.py` |
+| Telegram | `novedades.py`, lo único que escribe en el canal; `avisos.py` en común |
+| Archivo | `archivo/`: mensajes antiguos del canal y registros que ya no se usan |
 | Web | `index.html`, `resumen.html`, `lab.html`, `rentabilidades.html`, `visor.html`, `analista.html`, `metodologia.html` |
 
 ## Automatización (GitHub Actions)
@@ -27,13 +29,13 @@ Contenido educativo. **No es recomendación de inversión** y todas las operacio
 | Flujo | Cuándo | Qué hace |
 |---|---|---|
 | Laboratorio de modelos | de lunes a sábado, y al cambiar código | recalcula todo, registra las carteras del mes y publica |
-| Bot de señales | de lunes a viernes, tras el cierre | compras y salidas de KONCORDE, figuras, sentimiento, par oro-plata |
-| Bot de mineras | al terminar el laboratorio | altas y bajas de la selección, cambios de régimen |
+| Registro diario de señales | de lunes a viernes, tras el cierre | compras y salidas de KONCORDE y par oro-plata, sin avisar |
+| Novedades | al terminar el laboratorio | escribe en el canal solo si hay algo que contar (unas 15 veces al año) |
 | Pruebas | en cada cambio | pruebas automáticas y laboratorio completo con datos sintéticos |
 
 GitHub puede retrasar varias horas las tareas programadas. Si algo falla, la ejecución sale en
-rojo y GitHub avisa por correo (`salud.py`). El bot de señales admite un **ensayo** manual que
-calcula e imprime sin enviar ni guardar nada.
+rojo y GitHub avisa por correo (`salud.py`). El registro diario y las novedades admiten un
+**ensayo** manual que calcula e imprime sin enviar ni guardar nada.
 
 Secretos necesarios: `TELEGRAM_TOKEN` y `TELEGRAM_CHANNEL`.
 

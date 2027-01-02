@@ -2,6 +2,7 @@
 # yfinance va libre a propósito: Yahoo cambia su web y solo la última versión la sigue.
 pandas>=3.0,<4
 numpy>=2.2,<3
+scipy>=1.14,<2
 statsmodels>=0.14,<0.17
 arch>=7,<10
 scikit-learn>=1.6,<2

@@ -202,5 +202,7 @@ def evaluar_forward(sintetico=False):
                   "<th>S&P 500</th><th>Diferencia (pts)</th><th>Caída máx.</th><th>Caída del S&P</th></tr></thead>"
                   f"<tbody>{''.join(filas)}</tbody></table></div>"),
         "resumen_vivo": {"texto": f"{NOMBRES[mejor]} es la que mejor va: {difs[mejor]:+.2f} pts frente al S&P 500",
-                         "difs": {k: round(v, 2) for k, v in difs.items()}, "meses": len(ent)},
+                         "difs": {k: round(v, 2) for k, v in difs.items()}, "meses": len(ent), "mes": mes,
+                         "posiciones": {k: {"posicion": regis.get(k, {}).get("posicion", v["detalle"]),
+                                            "contexto": v["contexto"]} for k, v in pos.items()}},
     }

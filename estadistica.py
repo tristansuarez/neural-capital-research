@@ -10,11 +10,10 @@ ocurrían los mismos días. Aquí se corrige una vez para todos:
   boot_grupos    bootstrap por grupos de fecha (estudios de eventos): la unidad que
                  se remuestrea es el periodo, no el evento. 80 acciones cayendo el
                  mismo mes son UNA observación del mercado, no ochenta.
-  rotacion       prueba de rotación para estudios de eventos en varios valores: desplaza
-                 TODAS las señales a la vez por el calendario y mira si en su sitio real
-                 rinden más que en cualquier otro. Conserva qué valores señalan el mismo
-                 día y el solapamiento de ventanas, que es lo que engañaba al método
-                 anterior (22 % de falsos positivos donde prometía un 10 %).
+  prueba_eventos señales en varios valores: cuánto rinden de más, con el error medido por
+                 bloques de calendario. Treinta acciones que señalan el mismo día son casi una
+                 observación, y las señales que saltan en pánicos caen en los días de más
+                 volatilidad; las dos cosas engañan a los métodos habituales.
   boot_dsharpe   bootstrap de bloque de la diferencia de Sharpe entre dos series.
   boot_dcaida    ídem con la caída máxima, en bloques de un año.
   boot_mejora    bootstrap de bloque de la mejora relativa del error de una previsión.
@@ -24,11 +23,23 @@ ocurrían los mismos días. Aquí se corrige una vez para todos:
   rf_mensual     T-bill a 13 semanas, conocido al empezar cada mes.
 
 Los p-valores son de dos colas y nunca valen 0: con B remuestreos lo más que se puede
-afirmar es p <= 2/(B+1).
+afirmar es p <= 2/(B+1). Un bootstrap con pocos bloques independientes se queda corto en
+las colas, que es justo donde decide el FDR; por eso cada p es el mayor entre el del
+bootstrap y el de una t de Student con tantos grados de libertad como bloques hay.
+
+CALIBRACION (enero de 2027, mercados simulados sin ningún efecto, con rachas de volatilidad
+y colas gruesas; falsos positivos donde se promete un 10 / 1 %):
+  boot_media 8,9 / 0,5 · boot_dsharpe 8,6 / 0,5 · boot_dcaida 3,5 / 0,1 (severa)
+  boot_mejora 14,8 / 1,3
+  prueba_eventos con señales dispersas 9-10 / 0,6-1,1; concentradas en pánicos o rupturas, entre
+  9 / 0,5 y, en el peor caso (plazo de 3 meses), 17 / 2,5
+La prueba de rotación que se usó unas horas el 2 de enero de 2027 daba 27-33 / 8-10 con
+señales concentradas: se había calibrado en mercados sin rachas de volatilidad.
 """
 from __future__ import annotations
 import numpy as np
 import pandas as pd
+from scipy import stats
 
 B = 4000              # remuestreos
 MIN_GRUPOS = 12       # por debajo de esto no hay muestra independiente que medir
@@ -70,10 +81,15 @@ def bloque_por_defecto(n):
     return max(1, int(round(n ** (1.0 / 3.0))))
 
 
-def _resumen(ms, m, n, dec):
+def _resumen(ms, m, n, dec, bloques=None):
+    """Resumen de un bootstrap. Con `bloques`, la p no puede ser menor que la de una t de Student
+    con bloques-1 grados de libertad: corrige las colas cortas del bootstrap con pocos bloques."""
     lo, hi = np.percentile(ms, [5, 95])
+    p = p_dos_colas(ms)
+    if bloques and bloques > 2 and np.std(ms) > 0:
+        p = max(p, float(2 * stats.t.sf(abs(m) / np.std(ms, ddof=1), bloques - 1)))
     return {"n": int(n), "m": round(float(m), dec),
-            "ic": [round(float(lo), dec), round(float(hi), dec)], "p": round(p_dos_colas(ms), 4)}
+            "ic": [round(float(lo), dec), round(float(hi), dec)], "p": round(min(1.0, p), 4)}
 
 
 def boot_media(x, bloque=None, b=B, semilla=7, minimo=24, dec=3):
@@ -89,7 +105,7 @@ def boot_media(x, bloque=None, b=B, semilla=7, minimo=24, dec=3):
     for i in range(0, b, 500):                       # por tandas: acota la memoria
         k = min(500, b - i)
         ms[i:i + k] = x[_indices_bloque(n, bloque, k, rng)].mean(axis=1)
-    return _resumen(ms, x.mean(), n, dec)
+    return _resumen(ms, x.mean(), n, dec, n / bloque)
 
 
 def boot_grupos(x, grupo, b=B, semilla=7, min_grupos=MIN_GRUPOS, dec=2):
@@ -115,44 +131,52 @@ def boot_grupos(x, grupo, b=B, semilla=7, min_grupos=MIN_GRUPOS, dec=2):
     idx = rng.integers(0, g, size=(b, g))
     ms = suma[idx].sum(axis=1) / cta[idx].sum(axis=1)
     ms = m + (ms - m) * np.sqrt(g / (g - 1.0))
-    r = _resumen(ms, m, len(x), dec)
+    r = _resumen(ms, m, len(x), dec, g)
     r.update({"g": g, "evaluable": True})
     return r
 
 
-def rotacion(ev, fut, dec=2, min_eventos=30, min_ventanas=12, solape=1):
-    """Prueba de rotación. `ev` (T x K): +1/-1 donde hay señal, 0 donde no. `fut` (T x K):
-    retorno futuro (ya en exceso sobre la tasa base) que se cobraría entrando en cada vela,
-    NaN si no existe. Estadístico: media de ev*fut. Su distribución nula son las T rotaciones
-    circulares del calendario, aplicadas a la vez a todos los valores.
+MIN_GRUPOS_EFECTIVOS = 6      # periodos realmente distintos que aportan señales
 
-    `solape`: velas que dura la ventana; con menos de `min_ventanas` ventanas completas en la
-    historia no hay muestra independiente y se declara no evaluable (p = 1)."""
+
+def prueba_eventos(ev, fut, dec=2, min_eventos=30, solape=1, b=B, semilla=17):
+    """¿Rinden más los momentos señalados? `ev` (T x K): +1/-1 donde hay señal, 0 donde no. `fut`
+    (T x K): retorno futuro de cada vela en exceso sobre la tasa base, NaN si no existe. `solape`:
+    velas que dura la ventana.
+
+    El estadístico es la media de ev*fut. Su error se mide sobre la aportación de cada fecha,
+    Σ_k (ev - frecuencia media de la señal)·fut, que junta todo lo que pasa el mismo día y descuenta
+    que la tasa base sale de la misma muestra. Dos contrastes, y se publica el MÁS exigente:
+      1) errores de Driscoll-Kraay (correlación entre valores y entre ventanas solapadas), con una t
+         cuyos grados de libertad son los periodos efectivos que aportan señales;
+      2) cambio de signo al azar de bloques de dos ventanas, que no supone volatilidad constante."""
     ev, fut = np.asarray(ev, float), np.asarray(fut, float)
     if ev.ndim == 1:
         ev, fut = ev[:, None], fut[:, None]
     hay = np.isfinite(fut)
-    T = len(ev)
-    n = int(np.sum((ev != 0) & hay))
+    e, f = np.where(hay, ev, 0.0), np.where(hay, fut, 0.0)
+    cta = np.abs(e).sum(axis=1)
+    n = int(cta.sum())
     if n < min_eventos:
         return None
-    f0 = np.where(hay, fut, 0.0)
-    obs = float(np.sum(ev * f0) / n)
-    if T / max(1, solape) < min_ventanas:
-        return {"n": n, "m": round(obs, dec), "ic": [None, None], "p": 1.0, "evaluable": False}
-    # correlación cruzada circular por FFT: todas las rotaciones de golpe
-    F = np.fft.rfft
-    num = np.fft.irfft(np.sum(np.conj(F(ev, axis=0)) * F(f0, axis=0), axis=1), T)
-    den = np.fft.irfft(np.sum(np.conj(F(np.abs(ev), axis=0)) * F(hay.astype(float), axis=0), axis=1), T)
-    lejos = np.minimum(np.arange(T), T - np.arange(T)) >= max(1, solape)
-    nula = (num / np.maximum(den, 1e-9))[lejos & (den > 0.5 * n)]
-    if len(nula) < 50:
-        return {"n": n, "m": round(obs, dec), "ic": [None, None], "p": 1.0, "evaluable": False}
-    d = nula - nula.mean()
-    cola = min(int(np.sum(nula >= obs)), int(np.sum(nula <= obs)))
-    lo, hi = np.percentile(d, [5, 95])
-    return {"n": n, "m": round(obs, dec), "ic": [round(obs - float(hi), dec), round(obs - float(lo), dec)],
-            "p": round(min(1.0, 2.0 * (cola + 1) / (len(nula) + 1)), 4), "evaluable": True}
+    m, h, T = float((e * f).sum() / n), max(1, int(solape)), len(e)
+    nada = {"n": n, "m": round(m, dec), "ic": [None, None], "p": 1.0, "evaluable": False}
+    u = ((e - e.sum(axis=0) / np.maximum(hay.sum(axis=0), 1)) * f).sum(axis=1)
+    porta = np.add.reduceat(cta, np.arange(0, T, h))
+    grupos = float(porta.sum() ** 2 / np.sum(porta ** 2))
+    largo = max(5, 2 * h)
+    U = np.add.reduceat(u, np.arange(0, T, largo))
+    U = U[U != 0]
+    if grupos < MIN_GRUPOS_EFECTIVOS or len(U) < 8:
+        return nada
+    v, L = u - m * cta, int(1.5 * h)
+    var = v @ v + 2 * sum((1 - k / (L + 1)) * (v[k:] @ v[:-k]) for k in range(1, L + 1))
+    et = np.sqrt(max(var, 1e-12)) / n
+    q = np.abs((np.random.default_rng(semilla).integers(0, 2, (b, len(U))) * 2 - 1) @ U) / n
+    p = max(float(2 * stats.t.sf(abs(m) / et, grupos - 1)), float((1 + np.sum(q >= abs(m) - 1e-12)) / (b + 1)))
+    ancho = max(float(stats.t.ppf(0.95, grupos - 1)) * et, float(np.quantile(q, 0.90)))
+    return {"n": n, "m": round(m, dec), "ic": [round(m - ancho, dec), round(m + ancho, dec)],
+            "p": round(min(1.0, p), 4), "evaluable": True, "g": round(grupos, 1)}
 
 
 class EstudioEventos:
@@ -160,7 +184,7 @@ class EstudioEventos:
 
     añade(valor, fechas, cierres, {tipo: [(i, direccion), ...]}) y después mide(): una ficha por
     (tipo, horizonte) con el exceso medio sobre la tasa base del propio valor, orientado a la
-    dirección de la señal, y su prueba de rotación."""
+    dirección de la señal, y su prueba de significación."""
 
     def __init__(self, horizontes, min_eventos=40):
         self.hz, self.minimo, self.datos = list(horizontes), min_eventos, {}
@@ -188,7 +212,7 @@ class EstudioEventos:
                 m = ev.setdefault(tipo, np.zeros((T, K)))
                 for i, d in lista:
                     m[pos[i], k] += d
-        return {(tipo, h): rotacion(m, fut[h], solape=h, min_eventos=self.minimo)
+        return {(tipo, h): prueba_eventos(m, fut[h], solape=h, min_eventos=self.minimo)
                 for tipo, m in ev.items() for h in self.hz}
 
 
@@ -220,7 +244,7 @@ def boot_dsharpe(e, r, rf=0.0, bloque=None, b=B, semilla=11, ann=12, minimo=24):
         ix = _indices_bloque(n, bloque, k, rng)
         ds[i:i + k] = _sharpe_filas(e[ix], ann) - _sharpe_filas(r[ix], ann)
     obs = float(_sharpe_filas(e[None, :], ann)[0] - _sharpe_filas(r[None, :], ann)[0])
-    return _resumen(ds, obs, n, 2) | {"p": round(p_dos_colas(ds), 4)}
+    return _resumen(ds, obs, n, 2, n / bloque)
 
 
 def boot_mejora(perd_ref, perd_mod, bloque, b=2000, semilla=11):
@@ -237,7 +261,7 @@ def boot_mejora(perd_ref, perd_mod, bloque, b=2000, semilla=11):
         k = min(250, b - i)
         ix = _indices_bloque(n, bloque, k, rng)
         ms[i:i + k] = (1.0 - m[ix].mean(axis=1) / a[ix].mean(axis=1)) * 100.0
-    return _resumen(ms, (1.0 - m.mean() / a.mean()) * 100.0, n, 2)
+    return _resumen(ms, (1.0 - m.mean() / a.mean()) * 100.0, n, 2, n / bloque)
 
 
 def _caida_filas(M):
@@ -261,7 +285,7 @@ def boot_dcaida(e, r, bloque=12, b=B, semilla=13, minimo=60):
         ix = _indices_bloque(n, bloque, k, rng)
         ds[i:i + k] = _caida_filas(e[ix]) - _caida_filas(r[ix])
     obs = float(_caida_filas(e[None, :])[0] - _caida_filas(r[None, :])[0])
-    return _resumen(ds, obs, n, 1) | {"p": round(p_dos_colas(ds), 4)}
+    return _resumen(ds, obs, n, 1)
 
 
 # -------------------------------------------------------------- métricas ----
@@ -338,6 +362,28 @@ def conmutar(s, dentro, fuera, coste_pct=0.05):
     """Retorno mensual de estar en `dentro` cuando la señal vale 1 y en `fuera` cuando vale 0,
     con coste por cada cambio. `fuera` suele ser el tipo sin riesgo: el efectivo cobra interés."""
     return s * dentro + (1.0 - s) * fuera - s.diff().abs().fillna(0) * (coste_pct / 100.0)
+
+
+def cartera_fija(ret, pesos, cada=1, coste_pct=0.05):
+    """Retorno mensual de una cartera de pesos fijos que se rebalancea cada `cada` meses (0 = nunca).
+    El coste se cobra sobre lo que de verdad hay que mover: un rebalanceo mensual mueve en torno al
+    1-2% de la cartera, no toda. (Hasta enero de 2027 tres experimentos cobraban un cambio completo
+    de cartera cada mes, unos 0,6 puntos al año de más en contra de la cartera fija.)"""
+    cols = list(pesos)
+    w0 = np.array([pesos[c] for c in cols], float)
+    w0 = w0 / w0.sum()
+    R, w = ret[cols].values, w0.copy()
+    out = np.full(len(R), np.nan)
+    for t, r in enumerate(R):
+        if not np.isfinite(r).all():
+            continue
+        out[t] = float(w @ r)
+        w = w * (1 + r)
+        w = w / w.sum()
+        if cada and (t + 1) % cada == 0:
+            out[t] -= np.abs(w - w0).sum() / 2 * (coste_pct / 100.0)
+            w = w0.copy()
+    return pd.Series(out, index=ret.index)
 
 
 def comparar(nombre, razon, color, est, rival, rival_txt, rf, extra="", minimo=60):

@@ -119,7 +119,7 @@ def _koncorde(sintetico):
 
 
 def _garch(sintetico):
-    res = {m: garch_forward.evaluar_garch(sintetico=sintetico, activo=m) for m in garch_forward.METALES}
+    res = {m: garch_forward.evaluar_garch(sintetico=sintetico, activo=m) for m in garch_forward.ACTIVOS}
     panel = garch_forward.panel_metales(res)
     return list(res.values()) + ([panel] if panel else [])
 
@@ -129,7 +129,7 @@ def tareas(graf):
     out = [([p[0]], lambda s, p=p: _par(*p, s)) for p in PARES]
     return out + [
         (["koncorde"], _koncorde),
-        ([f"garch_{m}" for m in garch_forward.METALES] + ["panel_metales"], _garch),
+        ([f"garch_{m}" for m in garch_forward.ACTIVOS] + ["panel_metales"], _garch),
         (["vol_implicita_sp500", "vol_implicita_oro"], lambda s: implied_vol.evaluar_todas(sintetico=s)),
         (["ml_forward"], lambda s: ml_forward.evaluar_ml(sintetico=s)),
         (["hipotesis_clasicas"], lambda s: hipotesis.backtest_hipotesis(sintetico=s)),

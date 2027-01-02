@@ -49,7 +49,7 @@ def horizonte_par(panel, a="oro", b="plata", titulo_par="par", z_entry=1.5, lb=2
         fut = np.full(n, np.nan)
         b0 = bt[:-h]
         fut[:-h] = ((la[h:] - la[:-h]) - b0 * (lb_[h:] - lb_[:-h])) / (1.0 + np.abs(b0)) * 100.0
-        r = es.rotacion(ev[lb:], fut[lb:], solape=h, min_eventos=20)
+        r = es.prueba_eventos(ev[lb:], fut[lb:], solape=h, min_eventos=20)
         if r and r["ic"][0] is not None:
             puntos.append({"h": h, **es.punto(LAB_PAR[h], r)})
     if not puntos:
@@ -79,7 +79,7 @@ def horizonte_koncorde(sintetico=False, n_tickers=40, anos=8):
     try:
         import datetime as dt
         import yfinance as yf
-        import escaner_senales_telegram as esc
+        import escaner as esc
     except Exception:
         return None
 

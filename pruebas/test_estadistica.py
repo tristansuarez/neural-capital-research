@@ -1,6 +1,7 @@
 """La estadística común hace lo que dice: no da falsos positivos de más y cuenta grupos."""
 import numpy as np
 import pandas as pd
+import pytest
 import estadistica as es
 
 
@@ -82,7 +83,7 @@ def _mercado_comun(semilla, T=900, K=12):
     return px, ev
 
 
-def test_rotacion_no_inventa_hallazgos():
+def test_eventos_no_inventa_hallazgos():
     """Con señales simultáneas y ventanas solapadas, los falsos positivos se quedan cerca del 10%."""
     h, falsos = 21, 0
     for s in range(150):
@@ -90,15 +91,44 @@ def test_rotacion_no_inventa_hallazgos():
         fut = np.full(px.shape, np.nan)
         fut[:-h] = px[h:] / px[:-h] - 1
         fut -= np.nanmean(fut, axis=0)
-        falsos += es.rotacion(ev, fut * 100, solape=h)["p"] < 0.10
+        falsos += es.prueba_eventos(ev, fut * 100, solape=h)["p"] < 0.10
     assert falsos / 150 < 0.20
 
 
-def test_rotacion_encuentra_lo_que_hay():
+def test_eventos_encuentra_lo_que_hay():
     px, ev = _mercado_comun(3)
     fut = np.random.default_rng(4).normal(0, 1, px.shape) + 1.0 * ev
-    r = es.rotacion(ev, fut, solape=1)
+    r = es.prueba_eventos(ev, fut, solape=1)
     assert r["p"] < 0.01 and r["m"] > 0.6
+
+
+def test_eventos_aguanta_senales_concentradas_en_panicos():
+    """Mercado sin ventaja y con rachas de volatilidad; la señal es haber caído mucho en una semana.
+    La prueba anterior, de rotación, daba aquí un 24% de falsos positivos donde prometía un 5%."""
+    h, falsos, casos = 5, 0, 120
+    for semilla in range(casos):
+        rng = np.random.default_rng(semilla)
+        T, K, v, s = 1500, 20, np.empty(1500), 1.0
+        for i in range(T):
+            s = 0.02 + 0.09 * (v[i - 1] ** 2 if i else 1) + 0.89 * s
+            v[i] = np.sqrt(s) * rng.standard_t(6) / np.sqrt(1.5)
+        px = np.exp(np.cumsum(v[:, None] * 0.0095 + rng.normal(0, 0.013, (T, K)), axis=0))
+        ev = np.zeros((T, K))
+        ev[5:] = (px[5:] / px[:-5] - 1) < -0.07
+        fut = np.full((T, K), np.nan)
+        fut[:-h] = px[h:] / px[:-h] - 1
+        r = es.prueba_eventos(ev, (fut - np.nanmean(fut, axis=0)) * 100, solape=h)
+        falsos += bool(r) and r["p"] <= 0.05
+    assert falsos / casos < 0.13
+
+
+def test_la_cartera_fija_paga_solo_lo_que_mueve():
+    idx = pd.date_range("2010-01-31", periods=120, freq="ME")
+    ret = pd.DataFrame(np.random.default_rng(1).normal(0.005, 0.04, (120, 2)), idx, ["a", "b"])
+    bruto = es.cartera_fija(ret, {"a": 1, "b": 1}, coste_pct=0.0)
+    neto = es.cartera_fija(ret, {"a": 1, "b": 1}, coste_pct=0.05)
+    assert bruto.values == pytest.approx(ret.mean(axis=1).values)
+    assert 0 < (bruto - neto).sum() * 1200 / 120 < 0.03       # puntos al año; cobrar todo serían 0,6
 
 
 def test_cerrar_lote_cuenta_las_tres_pruebas():

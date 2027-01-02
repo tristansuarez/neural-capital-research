@@ -134,7 +134,7 @@ def evaluar_pares_sectores(sintetico=False):
             "sin_datos": True,
             "intro": motivo,
             "nota": (f"Se probaron {len(pares)} pares de ETFs sectoriales. Tras corregir por "
-                     f"multiple-testing (Benjamini-Hochberg, FDR 10%), cointegran {len(cointegrados)}. "
+                     f"pruebas múltiples (Benjamini-Hochberg, FDR 10%), cointegran {len(cointegrados)}. "
                      f"Pares con menor p-valor: {lst}. "
                      f"Que casi ningún par de sectores mantenga una relación estacionaria estable en "
                      f"15 años es en sí un resultado: las relaciones entre sectores se rompen con los "
@@ -143,7 +143,7 @@ def evaluar_pares_sectores(sintetico=False):
 
     if not cointegrados:
         return _sin_resultado("Ningún par de sectores supera el test de cointegración tras la "
-                              "corrección por multiple-testing.")
+                              "corrección por pruebas múltiples.")
 
     # 2) reversión de los pares que cointegran (agregado, por episodio)
     acc = {h: [] for h in HZ}

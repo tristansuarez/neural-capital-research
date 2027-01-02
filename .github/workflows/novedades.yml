@@ -1,0 +1,35 @@
+name: Novedades (Telegram)
+
+on:
+  workflow_dispatch:
+    inputs:
+      ensayo:
+        description: 'Ensayo: imprimir lo que enviaría, sin enviar ni guardar nada'
+        type: boolean
+        default: true
+  workflow_run:                 # va detrás del laboratorio, que calcula todo lo que aquí se cuenta
+    workflows: [ 'Laboratorio de modelos' ]
+    types: [ completed ]
+    branches: [ main ]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: novedades              # dos ejecuciones a la vez repetirían el aviso
+
+jobs:
+  avisar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+      TELEGRAM_CHANNEL: ${{ secrets.TELEGRAM_CHANNEL }}
+      MODO: ${{ inputs.ensayo && ' ' || '--enviar' }}
+    steps:
+      - uses: actions/checkout@v5
+        with: { ref: main }
+      - run: python3 novedades.py $MODO
+      - name: Guardar lo ya contado
+        if: ${{ !inputs.ensayo }}
+        run: bash .github/publica.sh "Novedades contadas" novedades_estado.json

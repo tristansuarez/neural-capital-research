@@ -46,7 +46,7 @@ def _panel(sintetico=False):
                             index=idx, columns=[f"SYN{i}" for i in range(k)])
     import datetime as dt
     import yfinance as yf
-    import escaner_senales_telegram as esc
+    import escaner as esc
     inicio = (dt.date.today() - dt.timedelta(days=int(ANOS * 365.25))).isoformat()
     tickers = esc.obtener_sp500()[:N_TICKERS]
     cierres = {}

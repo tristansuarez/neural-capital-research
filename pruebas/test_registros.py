@@ -98,7 +98,7 @@ def test_koncorde_cierra_aunque_la_venta_fuera_hace_dias(monkeypatch):
     n = len(SES)
     d = pd.DataFrame({"Open": np.linspace(10, 20, n), "High": 21.0, "Low": 9.0, "Close": np.linspace(10, 20, n), "Volume": 1.0}, SES)
     marron = np.r_[np.full(20, 5.0), np.full(n - 20, -5.0)]
-    import escaner_senales_telegram as esc
+    import escaner as esc
     monkeypatch.setattr(esc, "koncorde", lambda x: x.assign(marron=marron, media=0.0))
     ops, diario = kf.operar([{"ticker": "X", "fecha": SES[4].strftime("%Y-%m-%d"), "precio": 1}], {"X": d}, d)
     o = ops[0]
@@ -111,11 +111,11 @@ def test_koncorde_cierra_aunque_la_venta_fuera_hace_dias(monkeypatch):
 def test_el_ensayo_no_deja_rastro(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(avisos, "REAL", False)
-    avisos.apunta("x")
-    assert not (tmp_path / avisos.LOG).exists()
+    avisos.anexar("x.csv", ["a"], [[1]])
+    assert not (tmp_path / "x.csv").exists()
     monkeypatch.setattr(avisos, "REAL", True)
-    avisos.apunta("x")
-    assert avisos.ya_dicho("x") and not avisos.ya_dicho("y")
+    avisos.anexar("x.csv", ["a"], [[1]])
+    assert avisos.leer("x.csv") == [{"a": "1"}]
 
 
 def test_numeros_a_la_espanola():

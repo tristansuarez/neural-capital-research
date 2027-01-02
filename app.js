@@ -11,6 +11,7 @@ function N(x, dec=1, signo=false){
   const cero = !/[1-9]/.test(s);
   return (+x<0 && !cero ? '−' : (signo && !cero ? '+' : '')) + s;
 }
+const limpia = n => n.replace(/ · [\d.]+ (eventos|meses)$/,'');      // el recuento ya va en su propia línea
 const tono = v => v>0 ? 'pos' : (v<0 ? 'neg' : '');
 const fechaES = f => /^\d{4}-\d\d-\d\d/.test(f||'') ? `${f.slice(8,10)}/${f.slice(5,7)}/${f.slice(0,4)}` : f;
 const IC = (lo,hi,dec=2) => (lo===null||lo===undefined) ? 'no evaluable' : `[${N(lo,dec)}; ${N(hi,dec)}]`;
@@ -65,7 +66,7 @@ const MENU = [
     ['plata_bh','Plata (referencia)']]],
   ['Volatilidad', [
     ['panel_metales','<b>Panel de metales</b>'],
-    ['garch_oro','Oro'],['garch_plata','Plata'],['garch_platino','Platino'],['garch_paladio','Paladio'],['garch_cobre','Cobre'],
+    ['garch_oro','Oro'],['garch_plata','Plata'],['garch_platino','Platino'],['garch_paladio','Paladio'],['garch_cobre','Cobre'],['garch_sp500','S&P 500'],
     ['vol_implicita_sp500','Implícita, S&P 500'],
     ['vol_implicita_oro','Implícita, oro']]],
 ];
@@ -248,13 +249,13 @@ function loteHTML(exp){
 }
 function matrizHTML(exp){
   const fs = exp.figuras, cols = [...new Set(fs.flatMap(f=>f.puntos.map(p=>p.etiqueta)))];
-  const filas = fs.map(f=>`<tr><td class="nom"><span class="dot" style="background:${f.color}"></span>${f.nombre}<div class="sub">${N(f.n_eventos,0)} eventos ${f.alerta?ALERTA[f.alerta]:''}</div></td>${cols.map(c=>{
+  const filas = fs.map(f=>`<tr><td class="nom"><span class="dot" style="background:${f.color}"></span>${limpia(f.nombre)}<div class="sub">${N(f.n_eventos,0)} eventos ${f.alerta?ALERTA[f.alerta]:''}</div></td>${cols.map(c=>{
       const p = f.puntos.find(x=>x.etiqueta===c);
       if(!p) return '<td class="est-obs">—</td>';
       if(p.ic_lo===null) return `<td class="est-obs" title="Muestra insuficiente">${N(p.valor,1,true)}%<div class="sub">no evaluable</div></td>`;
       return `<td class="${p.sig_fdr?tono(p.valor)+' firme':'flojo'}" title="IC 90% ${IC(p.ic_lo,p.ic_hi)} · p = ${N(p.p,4)}">${N(p.valor,1,true)}%${p.sig_fdr?'<div class="sub">demostrado</div>':''}</td>`;
     }).join('')}</tr>`).join('');
-  const det = fs.map((f,i)=>`<details class="plegado fig-det" data-i="${i}"><summary><span><span class="dot" style="background:${f.color}"></span>${f.nombre}</span><span class="chev">▶</span></summary><div class="body">
+  const det = fs.map((f,i)=>`<details class="plegado fig-det" data-i="${i}"><summary><span><span class="dot" style="background:${f.color}"></span>${limpia(f.nombre)}</span><span class="chev">▶</span></summary><div class="body">
       <div class="canvas-h" style="height:180px"><canvas id="fig${i}"></canvas></div>
       ${tabla(['Plazo','Ventaja media','IC 90%','p','FDR del lote','FDR global','n'], f.puntos.map(p=>`<tr><td>${p.etiqueta}</td><td class="${p.sig_fdr?tono(p.valor):''}">${N(p.valor,2,true)}%</td><td class="est-obs">${IC(p.ic_lo,p.ic_hi)}</td><td>${N(p.p,4)}</td><td>${p.sig_fdr?'<b>✓</b>':'—'}</td><td>${(p.global||[]).length?'<b>✓</b>':'—'}</td><td class="est-obs">${N(p.n,0)}</td></tr>`).join(''))}</div></details>`).join('');
   return caja(`<h3>Ventaja media por plazo</h3><div class="ch-sub">Por encima (+) o por debajo (−) de lo que el propio valor hace de media, en la dirección de la señal. Solo cuentan las casillas marcadas como demostradas; el resto cabe en el azar.</div>
@@ -358,7 +359,7 @@ async function cargaDoc(){
     if(aviso){
       aviso.style.display = (doc.sintetico || malas.length) ? '' : 'none';
       const t = document.getElementById('aviso-txt');
-      if(t) t.textContent = (doc.sintetico?'Datos sintéticos de verificación: no son reales. ':'') + (malas.length?'En esta ejecución: '+malas.join('; ')+'.':'');
+      if(t) t.textContent = (doc.sintetico?'Datos sintéticos de verificación: no son reales. ':'') + (malas.length?'En esta ejecución: '+malas.map(x=>x.replace(/\.$/,'')).join('; ')+'.':'');
     }
     return doc;
   }catch(e){
@@ -395,7 +396,6 @@ async function initResumen(){
   mountNav('resumen');
   const doc = await cargaDoc(); if(!doc) return;
   const exps = doc.experimentos, g = doc.global || {supervivientes:[], por_experimento:{}};
-  const limpia = n => n.replace(/ · [\d.]+ (eventos|meses)$/,'');
   /** Una fila por hallazgo: varias mediciones de lo mismo van juntas. */
   const filas = lista => { const m = new Map();
     lista.forEach(x=>{ const k=x.id+'|'+x.nombre; if(!m.has(k)) m.set(k,{...x, v:[]}); m.get(k).v.push(x); });
@@ -406,11 +406,11 @@ async function initResumen(){
   const limpios = favor.filter(x=>!x.alerta), vol = limpios.filter(esVol), otros = limpios.filter(x=>!esVol(x)), sucios = favor.filter(x=>x.alerta);
   const mejorSharpe = otros.filter(x=>x.medida==='Sharpe').length;
   const garch = exps.filter(e=>/^garch_/.test(e.id)&&e.headline).map(e=>e.headline.valor), pruebasVol = exps.filter(esVol).reduce((a,e)=>a+(g.por_experimento[e.id]||0),0);
-  const filaVol = vol.length ? `<tr><td class="nom"><a href="lab.html?id=panel_metales">La volatilidad de los metales se puede prever</a><div class="sub">GARCH frente a repetir la volatilidad reciente, en ${garch.length} metales</div></td>
+  const filaVol = vol.length ? `<tr><td class="nom"><a href="lab.html?id=panel_metales">La volatilidad se puede prever</a><div class="sub">GARCH frente a repetir la volatilidad reciente, en los metales y el S&P 500</div></td>
       <td class="val pos">error un ${N(Math.min(...garch))}–${N(Math.max(...garch))}% menor a un día<br>${vol.length} de ${pruebasVol} mediciones</td><td>${N(Math.min(...vol.map(x=>x.p)),4)}</td></tr>` : '';
   const grupos = []; exps.filter(e=>g.por_experimento[e.id]).forEach(e=>{
     const k = esVol(e)?'garch':e.id, fs = g.supervivientes.filter(x=>x.id===e.id);
-    let q = grupos.find(x=>x.k===k); if(!q) grupos.push(q={k, id:esVol(e)?'panel_metales':e.id, t:esVol(e)?'GARCH, volatilidad de los metales':e.etiqueta, n:0, a:0, b:0});
+    let q = grupos.find(x=>x.k===k); if(!q) grupos.push(q={k, id:esVol(e)?'panel_metales':e.id, t:esVol(e)?'GARCH, volatilidad de los metales y del S&P 500':e.etiqueta, n:0, a:0, b:0});
     q.n += g.por_experimento[e.id]; q.a += fs.filter(x=>x.favor).length; q.b += fs.filter(x=>!x.favor).length;
   });
   const CAB = ['Qué','Resultado','p'];

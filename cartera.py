@@ -69,29 +69,6 @@ def _cargar(sintetico=False):
     return pd.DataFrame(out).dropna()
 
 
-def _cartera(ret, pesos, cada=1, coste=COSTE):
-    """Retorno mensual de una cartera con rebalanceo cada 'cada' meses.
-    cada=1 mensual, cada=12 anual, cada=0 sin rebalancear (deriva libre)."""
-    cols = list(pesos.keys())
-    w0 = np.array([pesos[c] for c in cols], float)
-    w0 = w0 / w0.sum()
-    R = ret[cols].values
-    n = len(R)
-    out = np.full(n, np.nan)
-    w = w0.copy()
-    for t in range(n):
-        r = R[t]
-        if not np.isfinite(r).all():
-            continue
-        out[t] = float(np.dot(w, r))
-        w = w * (1 + r)
-        w = w / w.sum()                       # deriva natural
-        if cada and (t + 1) % cada == 0:
-            out[t] -= abs(w - w0).sum() * (coste / 100.0) / 2
-            w = w0.copy()                     # vuelve a los pesos objetivo
-    return pd.Series(out, index=ret.index)
-
-
 def _pesos_paridad(px, cols, meses, ventana=126):
     """Pesos inversamente proporcionales a la volatilidad de las últimas 126 SESIONES, con datos
     del mes anterior. (Se aplicaba la ventana a retornos mensuales: eran 126 meses.)"""
@@ -114,7 +91,7 @@ def _cartera_dinamica(ret, w, coste=COSTE):
         out[t] = float(np.dot(W[t], R[t]))
         if prev is not None:
             out[t] -= np.abs(W[t] - prev).sum() * (coste / 100.0) / 2
-        prev = W[t]
+        prev = W[t] * (1 + R[t]) / np.sum(W[t] * (1 + R[t]))      # pesos tras la deriva del mes
     return pd.Series(out, index=idx)
 
 
@@ -142,9 +119,9 @@ def evaluar_cartera(sintetico=False):
     base = [c for c in ("SPY", "GLD", "TLT") if c in ret.columns]
     if len(base) >= 3:
         pesos = {c: 1.0 for c in base}
-        mensual = _cartera(ret, pesos, cada=1)
-        anual = _cartera(ret, pesos, cada=12)
-        nunca = _cartera(ret, pesos, cada=0)
+        mensual = es.cartera_fija(ret, pesos, cada=1)
+        anual = es.cartera_fija(ret, pesos, cada=12)
+        nunca = es.cartera_fija(ret, pesos, cada=0)
         b = _fila("C1 · Rebalanceo mensual vs no rebalancear",
                   ("Rebalancear vende lo que subió y compra lo que bajó; con activos volátiles y poco "
                    "correlacionados eso genera retorno por sí solo. Se compara la MISMA cartera con "
@@ -164,7 +141,7 @@ def evaluar_cartera(sintetico=False):
     if len(base) >= 3:
         w = _pesos_paridad(px, base, ret.index)
         par = _cartera_dinamica(ret, w.dropna())
-        igual = _cartera(ret, {c: 1.0 for c in base}, cada=1)
+        igual = es.cartera_fija(ret, {c: 1.0 for c in base}, cada=1)
         b = _fila("C2 · Paridad de riesgo vs pesos iguales",
                   ("Repartir para que cada activo aporte el MISMO riesgo, no el mismo capital: con "
                    "pesos iguales la bolsa domina el riesgo total y la diversificación es ilusoria."),
@@ -175,7 +152,7 @@ def evaluar_cartera(sintetico=False):
     # --- C3: diversificación geográfica ---
     geo = [c for c in ("SPY", "VGK", "EEM", "EWJ") if c in ret.columns]
     if len(geo) >= 3:
-        mundo = _cartera(ret, {c: 1.0 for c in geo}, cada=1)
+        mundo = es.cartera_fija(ret, {c: 1.0 for c in geo}, cada=1)
         b = _fila("C3 · Diversificación geográfica vs solo EE.UU.",
                   ("Los ciclos económicos no coinciden entre regiones, así que repartir entre EE.UU., "
                    "Europa, emergentes y Japón debería reducir riesgo sin sacrificar retorno esperado."),
@@ -186,7 +163,7 @@ def evaluar_cartera(sintetico=False):
     # --- C4: bonos como activo ---
     bon = [c for c in ("TLT", "IEF") if c in ret.columns]
     if bon:
-        mix = _cartera(ret, {"SPY": 0.6, bon[0]: 0.4}, cada=1)
+        mix = es.cartera_fija(ret, {"SPY": 0.6, bon[0]: 0.4}, cada=1)
         b = _fila("C4 · Bolsa 60 / bonos 40",
                   ("Los bonos no como señal (eso ya falló) sino como activo: su correlación negativa "
                    "con la bolsa en las crisis es lo que amortigua las caídas. La cartera clásica."),

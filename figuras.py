@@ -252,7 +252,7 @@ def _muestra_sintetica(n_tickers=25):
 def _muestra_real(n_tickers, anos):
     import datetime as dt
     import yfinance as yf
-    import escaner_senales_telegram as esc
+    import escaner as esc
     inicio = (dt.date.today() - dt.timedelta(days=int(anos * 365.25))).isoformat()
     tickers = esc.obtener_sp500()[:n_tickers]
     for tk in tickers:
@@ -273,7 +273,7 @@ def _muestra_mensual(n_tickers=60, anos=15):
     """Velas mensuales (interval='1mo'). Pocas barras (~180 en 15 años) pero suficientes."""
     import datetime as dt
     import yfinance as yf
-    import escaner_senales_telegram as esc
+    import escaner as esc
     inicio = (dt.date.today() - dt.timedelta(days=int(anos * 365.25))).isoformat()
     for tk in esc.obtener_sp500()[:n_tickers]:
         try:
@@ -295,7 +295,7 @@ def _muestra_intradia(n_tickers=60, period="2y"):
     Universo y lotes acotados + pausa entre lotes para no saturar Yahoo."""
     import time
     import yfinance as yf
-    import escaner_senales_telegram as esc
+    import escaner as esc
     tickers = esc.obtener_sp500()[:n_tickers]
     for j in range(0, len(tickers), 20):
         chunk = tickers[j:j + 20]
@@ -399,8 +399,8 @@ def backtest_figuras(sintetico=False, n_tickers=60, anos=10, intradia=False, men
                      f"de la figura y <b>{contra}</b> en su contra."),
         "nota": ("Estudio de eventos histórico con reglas reproducibles. Una figura solo cuenta cuando su "
                  "último pivote ya está confirmado (cinco velas después): antes no era operable. La "
-                 "significancia se mide con una prueba de rotación —todas las señales se desplazan juntas "
-                 "por el calendario—, porque varias acciones que rompen el mismo día son casi un solo "
+                 "significancia se mide por fechas y tramos de calendario, no por señales sueltas: varias "
+                 "acciones que rompen el mismo día son casi un solo "
                  "dato. Universo: miembros ACTUALES del S&P 500, con el sesgo de supervivencia que eso "
                  "implica. No es recomendación de inversión."),
     }

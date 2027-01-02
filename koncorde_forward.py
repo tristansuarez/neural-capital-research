@@ -70,7 +70,7 @@ def primera_venta(k, desde_pos):
 
 def operar(senales, datos, indice):
     """Simula cada señal. Devuelve (operaciones, {día: [(retorno, retorno del índice), ...]})."""
-    import escaner_senales_telegram as esc
+    import escaner as esc
     kon, diario, ops = {}, {}, []
     io, ic = indice["Open"], indice["Close"]
     for s in senales:

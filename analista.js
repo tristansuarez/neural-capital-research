@@ -58,22 +58,25 @@ function informeEstrategia({f,e}){
   if(f.razon) partes.push(['La idea', esc(plano(f.razon))]);
   partes.push(['Qué hizo', `En ${c.meses} meses (desde ${c.desde}) rindió un <b>${pct(c.cagr)}</b> anual frente al ${pct(c.cagr_r)} ${esc(de(c.rival))}. Su peor caída fue del <b>${pct(c.dd)}</b>, frente al ${pct(c.dd_r)}; su Sharpe, <b>${N(c.sh,2)}</b> frente a ${N(c.sh_r,2)}.`]);
   const dem=[], no=[];
-  (p.sig_fdr?dem:no).push(p.valor>0?'que rinda más':'que rinda menos');
+  (p.sig_fdr?dem:no).push((p.valor>0)!==(dR>0)&&dR!==0?'que rinda distinto':p.valor>0?'que rinda más':'que rinda menos');
   (c.dsh_fdr?dem:no).push(c.dsh>0?'que compense mejor el riesgo':'que compense peor el riesgo');
   (c.ddd_fdr?dem:no).push(c.ddd>0?'que caiga menos':'que caiga más');
   const junta = a => a.length<2?a.join(''):a.slice(0,-1).join(', ')+' ni '+a[a.length-1];
   let t = dem.length?`Está demostrado ${dem.join(' y ')}.`:'No hay nada demostrado.';
   if(no.length) t += ` ${dem.length?'No lo está':'Los datos no permiten afirmar'} ${junta(no)}: la diferencia cabe en el azar.`;
   const a = anosParaDemostrar(c.dsh,c.dsh_lo,c.dsh_hi,c.meses);
-  if(!c.dsh_fdr && a) t += a>150 ? ' La diferencia de Sharpe es tan pequeña que no habría historia suficiente para probarla.'
+  if(!c.dsh_fdr && a) t += a<=c.meses/12 ? ' La diferencia de Sharpe llamaría la atención por sí sola, pero no basta después de tantas pruebas.' : a>150 ? ' La diferencia de Sharpe es tan pequeña que no habría historia suficiente para probarla.'
     : ` Si la diferencia de Sharpe observada fuera real, harían falta unos <b>${Math.ceil(a)} años</b> de datos para demostrarla; hay ${N(c.meses/12,0)}.`;
   partes.push(['Qué está demostrado', t]);
   let l;
   if(f.alerta) l='El resultado está contaminado: solo se prueba con empresas que hoy siguen en el índice. No debería usarse para decidir nada.';
   else if(c.ddd_fdr && c.ddd>0 && dR<=0) l=`Es <b>protección, no rentabilidad</b>: se pagan ${N(-dR,1)} puntos al año para que la peor caída sea ${N(dD,0)} puntos menor. Tiene sentido para quien no aguantaría un ${N(c.dd_r,0)}%; para quien sí, es un coste.`;
+  else if(c.ddd_fdr && c.ddd<0 && dR<=0) l=`Los datos la desmienten: cae ${N(-dD,0)} puntos más que su rival y a cambio no rinde más.`;
   else if(p.sig_fdr && p.valor<0) l='Los datos la desmienten: seguirla costó dinero de forma que el azar no explica.';
   else if(dR<=0 && dD>5) l=`Promete protección (${N(dD,0)} puntos menos de caída a cambio de ${N(-dR,1)} al año), pero esa protección descansa en una o dos crisis. Es una hipótesis razonable, no un hecho.`;
   else if(dR>0 && !p.sig_fdr) l='Salió mejor en esta muestra, pero entre tantas estrategias probadas alguna tenía que hacerlo. Así, es indistinguible de la suerte.';
+  else if(p.sig_fdr && p.valor>0) l = c.dsh_fdr&&c.dsh>0 ? 'Rinde más y además paga mejor el riesgo. Es lo que se busca y casi nunca aparece: conviene esperar a verlo en vivo.'
+    : `Rinde más porque lleva más riesgo${dD<0?`: su peor caída es ${N(-dD,0)} puntos mayor`:''} y el Sharpe apenas cambia. No es una ventaja, es otra dosis de lo mismo.`;
   else l='No aporta una razón sólida para preferirla a su rival.';
   partes.push(['Lectura', l]);
   const vivo = ((EXP.forward_carteras||{}).resumen_vivo||{}), k = {'V1 ·':'V1','1 · V':'V1','B3 ·':'B3','C4 ·':'C4'}[f.nombre.slice(0,4)];
@@ -117,6 +120,16 @@ function informeLote(e){
     ['Lectura', (buenas.length?'Lo demostrado a favor es, sobre todo, caer menos; no rendir más. ':'')+`La de mejor relación rentabilidad-riesgo en la muestra es <b>${esc(mejor.nombre)}</b> (Sharpe ${N(mejor.comp.sh,2)} frente a ${N(mejor.comp.sh_r,2)})${mejor.comp.dsh_fdr?'':', una diferencia que cabe en el azar'}.`],
     ['Pregunta por una', fs.slice(0,8).map(f=>`<button class="enlace" data-q="${esc(f.nombre)}">${esc(f.nombre.split(' — ')[0].slice(0,46))}</button>`).join(' ')]]};
 }
+/** Qué carteras hay registradas este mes y cómo van. */
+function informeCarteras(){
+  const e=EXP.forward_carteras||{}, v=e.resumen_vivo, M=(EXP.forward_mineras||{}).resumen_vivo;
+  if(!v||!v.posiciones) return informeGeneral(e);
+  const T={V1:'Volatilidad objetivo',B3:'Defensivos + oro',C4:'Bolsa 60 / bonos 40'}, mes=MINERAS.reduce((a,r)=>r.mes>a?r.mes:a,'');
+  return {titulo:'Las carteras de '+new Date(v.mes+'-15').toLocaleDateString('es-ES',{month:'long',year:'numeric'}), url:'lab.html?id=forward_carteras', fuente:'Registro en vivo', partes:[
+    ...Object.entries(v.posiciones).map(([k,x])=>[T[k]||k, `<b>${esc(x.posicion)}</b> (${esc(x.contexto)}). Lleva ${P(v.difs[k])} puntos frente a la bolsa.`]),
+    ...(M?[['Mineras', `<b>${MINERAS.filter(r=>r.mes===mes).map(r=>r.ticker).join(', ')}</b>. La selección lleva ${P(M.difs.mineras)} puntos frente a GDX.`]]:[]),
+    ['Lectura', `Son posiciones ficticias, registradas antes de conocer el resultado. Con ${v.meses} meses no demuestran nada, y no son una indicación de qué hacer con tu dinero.`]]};
+}
 function informeMinera(tk){
   const filas=MINERAS.filter(r=>r.ticker===tk), e=EXP.forward_mineras||{}, motivo=(e.descartadas||{})[tk], partes=[];
   const ultimo=MINERAS.reduce((a,r)=>r.mes>a?r.mes:a,''), dentro=filas.some(r=>r.mes===ultimo);
@@ -145,7 +158,7 @@ function informeGlobal(){
     return [...m].map(([n,v])=>`<b>${esc(corto(n).replace(/^\d+ · /,''))}</b>: ${v.join(', ')}`).join('.<br>'); };
   return {titulo:'Qué queda en pie', url:'resumen.html', fuente:'Resumen', partes:[
     ['La cuenta', `${N(g.pruebas,0)} pruebas. Corregidas por haber hecho tantas, ${fav.length} salen a favor y ${con.length} en contra.`],
-    ['A favor', (vol.length?'La volatilidad se puede prever: el GARCH mejora al modelo ingenuo en los metales. ':'')+(otr.length?'<br>'+lista(otr)+'.':'Nada más sin sesgos conocidos.')],
+    ['A favor', (vol.length?'La volatilidad se puede prever: el GARCH mejora al modelo ingenuo. ':'')+(otr.length?'<br>'+lista(otr)+'.':'Nada más sin sesgos conocidos.')],
     ['En contra', con.length?lista(con)+'.':'Nada.'],
     ['Lectura', 'Lo que el laboratorio sabe hacer es medir y repartir riesgo, no adivinar precios. Ninguna estrategia demuestra rendir más que comprar y mantener sin asumir más riesgo.']]};
 }
@@ -180,7 +193,7 @@ const VACIAS = new Set('de la el los las un una y o que en a al del por para con
 const tokens = q => norm(q).split(' ').filter(t=>t.length>1 && !VACIAS.has(t));
 const ALIAS = [
   [/60 ?\/ ?40|sesenta cuarenta/, x=>/^C4/.test(x.f.nombre)],
-  [/volatilidad objetivo|vol objetivo|\bv1\b/, x=>/^1 · V1f/.test(x.f.nombre)],
+  [/volatilidad objetivo|vol objetivo|\bv1\b/, x=>/^V1 ·/.test(x.f.nombre)],
   [/defensivos? (y|\+|con) oro|\bb3\b/, x=>/^B3/.test(x.f.nombre)],
   [/cartera permanente/, x=>/^R2/.test(x.f.nombre)],
   [/paridad de riesgo/, x=>/^C2/.test(x.f.nombre)],
@@ -210,7 +223,8 @@ function senalDe(q){
     if(p>pm+(mejor?0.001:0)){ pm=p; mejor={e,f}; } }
   return pm>=0.6?mejor:null;
 }
-function metalDe(n){ return ['oro','plata','platino','paladio','cobre'].find(m=>new RegExp('\\b'+m+'\\b').test(n)); }
+/** Activo con previsión de volatilidad propia. */
+function metalDe(n){ return /\bs ?& ?p|\bsp ?500|\bbolsa\b|\bindice\b/.test(n) && /volatil/.test(n) ? 'sp500' : ['oro','plata','platino','paladio','cobre'].find(m=>new RegExp('\\b'+m+'\\b').test(n)); }
 function responderInforme(q){
   const n=norm(q), ests=estrategiasDe(q);
   const mayus=(q.match(/\b[A-Z]{1,5}(?:-[A-Z])?\b/g)||[]).filter(t=>!['VIX','ML','FDR','GARCH','SP','IA','KONCORDE','ETF','EEUU','Y','A','O','E','PER'].includes(t)&&!/^[A-Z]\d/.test(t));
@@ -220,12 +234,18 @@ function responderInforme(q){
   for(const t of mayus) if(universo.has(t)) return informeMinera(t);
   for(const t of mayus) if(SENALES.some(r=>r.ticker===t)) return informeTicker(t);
   if(/compar|frente a| vs |versus|mejor .* o /.test(' '+n+' ') && ests.length>1) return informeComparar(ests[0],ests[1]);
+  if(/\b(canal|telegram|avis\w*)\b/.test(n)) return {titulo:'Cuándo escribe el canal', url:'metodologia.html#canal', fuente:'Metodología', partes:[['','Solo si empieza el mes y cambian las carteras, si la volatilidad prevista del S&P 500 o del oro da un salto (y cuando vuelve la calma), o si algo entra o sale de lo demostrado. Unas quince veces al año.']]};
+  if(/(comprar|compra|rebot\w*|recuper\w*).*(caid|cae|baj|desplom)/.test(n)){ const e=EXP.hipotesis_clasicas, f=e&&(e.figuras||[]).find(x=>/^H2/.test(x.nombre)); if(f) return informeSenales(e,f.tipo); }
+  if(/este mes|(que|cuales) carteras?|carteras? (del mes|hay|en vivo|registrad)|van las carteras|posicion(es)? actual/.test(n)) return informeCarteras();
+  if(/(cuanto|como de).*(mover|mueve|oscil|agitad|nervios)/.test(n)) return informeGeneral(EXP['garch_'+(metalDe(n+' volatilidad')||'sp500')]);
   if(/volatilidad/.test(n) && !/objetivo|implicita|baja/.test(n)){ const m=metalDe(n); return m?informeGeneral(EXP['garch_'+m]):informeGeneral(EXP.garch_oro); }
   if(/subira|bajara|va a subir|va a bajar|predi|pronost|cuanto valdra|precio objetivo|comprar(ia)? ahora|deberia comprar/.test(n)) return {titulo:'Sobre predecir precios', partes:[['', 'Aquí no se predicen precios, y es una conclusión, no una excusa: ninguna de las señales de dirección probadas supera el azar de forma fiable. Lo que sí se puede prever es cuánto se moverá un activo.'],['Lo más cercano que puedo darte', enlace('panel_metales','La previsión de volatilidad de los metales')+' y '+`<a href="resumen.html">lo que queda en pie</a>.`]]};
   const ali=EXP_ALIAS.find(([x,id])=>x.test(n)&&EXP[id]);
-  if(ali && tokens(q).length<=1) return informeGeneral(EXP[ali[1]]);
+  if(ali && ali[1]==='forward_carteras' && !ests.length) return informeCarteras();
+  if(/estacional|septiembre|agosto|navidad|\benero\b/.test(n) && tokens(q).length<=2 && EXP.hipotesis_clasicas) return informeSenales(EXP.hipotesis_clasicas,'estacionalidad');
+  if(ali && (tokens(q).length<=1 || (!ests.length && /invertir|merece|vale la pena|recomiend|funciona|sirve|fiar|como va/.test(n)))) return informeGeneral(EXP[ali[1]]);
   if(ests.length && /invertir|merece|vale la pena|recomiend/.test(n)) return informeEstrategia(ests[0]);
-  if(/sobrevive|en pie|que funciona|funciona algo|algo funciona|mejores? (metodos?|ideas?)|conclusion|merece la pena|resumen/.test(n)) return informeGlobal();
+  if(/sobrevive|en pie|demostrad|que funciona|funciona algo|algo funciona|mejores? (metodos?|ideas?)|conclusion|merece la pena|resumen/.test(n)) return informeGlobal();
   if(/(cae|caen|caida|riesgo|protege|segur).*(menos|menor|mas)?/.test(n) && /(que|cual|cuales|ranking|estrategia)/.test(n) && !ests.length) return informeRanking('cae','Las que menos cayeron');
   if(/sharpe/.test(n) && /(mejor|mayor|ranking|cual)/.test(n)) return informeRanking('sh','Las de mejor Sharpe');
   if(/(mas|mayor|mejor).*(rentab|rend|rind|gana)|(rentab|rend|rind|gana)\w* (mas|mejor)/.test(n) && !ests.length) return informeRanking('rend','Las que más rindieron');

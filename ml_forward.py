@@ -18,7 +18,10 @@ PROTOCOLO FIJADO DE ANTEMANO (antes de mirar ningún resultado):
 Motivo del protocolo: probar muchas configuraciones y quedarse con la mejor
 produce ganadores falsos por azar (multiple testing). Aquí se fija una sola.
 
-CORRECCIONES DE ENERO DE 2027: el modelo y el protocolo no cambian. Se entrenaba dos
+CORRECCIONES DE ENERO DE 2027: el protocolo no cambia. Un árbol solo es inestable: con los
+mismos precios alterados en una millonésima, el exceso por periodo pasaba de 0,17 a 0,30, y de
+un día para otro bailaba entre 0,30 y 0,46. Ahora se promedian cinco, cada uno con una de cada
+diez fechas, y con esas alteraciones se queda entre 0,39 y 0,42. Además, se entrenaba dos
 veces lo mismo (una para la rentabilidad y otra para el IC); el efectivo del filtro de
 régimen rendía 0; y se afirmaba que el sesgo de supervivencia no infla el IC, cosa que
 es falsa: que falten las empresas que se hundieron favorece a quien compra castigadas.
@@ -33,6 +36,7 @@ import estadistica as es
 H = 21          # horizonte de predicción (días)
 REFIT = 21      # refit del modelo cada N días
 MIN_TRAIN = 756 # ~3 años mínimos de entrenamiento antes de predecir
+COMITE, SALTO = 5, 10   # cinco modelos promediados, cada uno con una de cada diez fechas
 COST_BPS = 2.0  # coste por rotación (ida) en puntos básicos
 N_TICKERS = 80
 ANOS = 30       # máximo con sentido: incluye 2000-2002, 2008, 2020, 2022.
@@ -95,7 +99,7 @@ def _panel(sintetico=False):
         return pd.DataFrame(100 * np.exp(np.cumsum(r, axis=0)), index=idx, columns=cols)
     import datetime as dt
     import yfinance as yf
-    import escaner_senales_telegram as esc
+    import escaner as esc
     inicio = (dt.date.today() - dt.timedelta(days=int(ANOS * 365.25))).isoformat()
     tickers = esc.obtener_sp500()[:N_TICKERS]
     cierres = {}
@@ -180,27 +184,26 @@ def evaluar_ml(sintetico=False):
     t = MIN_TRAIN
     while t < n - H:
         if modelo is None or (t - MIN_TRAIN) % REFIT == 0:
-            # entrenamiento: solo datos cuyo objetivo ya se conocía en t
-            lim = t - H
-            Xtr = F[:lim].reshape(-1, len(nombres))
-            ytr = Y[:lim].reshape(-1)
-            m = np.isfinite(ytr) & np.isfinite(Xtr).all(axis=1)
-            if m.sum() < 5000:
+            # entrenamiento: solo datos cuyo objetivo ya se conocía en t. Cada árbitro del comité ve
+            # una de cada SALTO fechas, contadas hacia atrás: reparten la historia sin repetirla.
+            lim, comite = t - H, []
+            for m0 in range(COMITE):
+                dias = np.arange(lim - 1 - m0 * SALTO // COMITE, -1, -SALTO)[::-1]
+                Xtr, ytr = F[dias].reshape(-1, len(nombres)), Y[dias].reshape(-1)
+                m = np.isfinite(ytr) & np.isfinite(Xtr).all(axis=1)
+                if m.sum() >= 5000 // SALTO:
+                    comite.append(HistGradientBoostingRegressor(
+                        max_depth=3, max_iter=120, learning_rate=0.05, min_samples_leaf=200 // (SALTO // COMITE),
+                        l2_regularization=1.0, random_state=0).fit(Xtr[m], ytr[m]))
+            if len(comite) < COMITE:
                 t += REFIT; continue
-            Xtr, ytr = Xtr[m], ytr[m]
-            if len(ytr) > 150000:                        # muestreo para acotar tiempo
-                sel = np.random.default_rng(0).choice(len(ytr), 150000, replace=False)
-                Xtr, ytr = Xtr[sel], ytr[sel]
-            modelo = HistGradientBoostingRegressor(
-                max_depth=3, max_iter=120, learning_rate=0.05,
-                min_samples_leaf=200, l2_regularization=1.0, random_state=0)
-            modelo.fit(Xtr, ytr)
+            modelo = comite
 
         Xt = F[t]
         ok = np.isfinite(Xt).all(axis=1)
         if ok.sum() >= 20:
             pred = np.full(k, np.nan)
-            pred[ok] = modelo.predict(Xt[ok])
+            pred[ok] = np.mean([c.predict(Xt[ok]) for c in modelo], axis=0)
             umbral = np.nanquantile(pred, 0.80)
             sel = np.where(np.isfinite(pred) & (pred >= umbral))[0]
             if len(sel) >= 3 and t + H < n:
@@ -328,7 +331,7 @@ def evaluar_ml(sintetico=False):
             f"tienen {ANOS} años de historia continua. Esas {usados} son, por definición, las que "
             f"existían hace {ANOS} años <b>y siguen hoy</b> en el índice: las que quebraron o fueron "
             f"expulsadas no están. Comprar «las que sobrevivieron» gana casi siempre, así que "
-            f"<b>cualquier ventaja medida aquí está inflada y no debe tomarse como edge real</b>. "
+            f"<b>cualquier ventaja medida aquí está inflada y no debe tomarse como ventaja real</b>. "
             f"Con datos gratuitos no hay forma de reconstruir la composición histórica del índice. "
             f"<br><br>Además, en versiones anteriores de esta prueba la ventaja cambió de signo al "
             f"modificar la ventana temporal o el tamaño del universo (+0,59%, +0,17%, −0,05%; ahora "
@@ -410,10 +413,11 @@ def evaluar_ml(sintetico=False):
         "curva_base": 1.0,
         "curva_titulo": "Capital acumulado: ML walk-forward vs comprar y mantener",
         "curva_sub": ("Protocolo fijado de antemano: una sola configuración, entrenamiento solo con el "
-                      "pasado, refit periódico, operaciones no solapadas y costes aplicados. Si la línea "
+                      "pasado, reajuste periódico, operaciones no solapadas y costes aplicados. Si la línea "
                       "de color no supera a la gris, el ML no aporta sobre comprar y mantener."),
-        "nota": (aviso_sup + cap + "Machine learning honesto: walk-forward estricto, sin lookahead y con una única "
+        "nota": (aviso_sup + cap + "Entrenamiento que avanza en el tiempo, sin mirar al futuro y con una única "
                  "configuración prefijada (probar muchas y quedarse con la mejor fabrica ganadores "
-                 "falsos). El veredicto se acepta tal cual. No es recomendación de inversión."
+                 "falsos). Es la media de cinco modelos entrenados con fechas distintas: uno solo cambiaba de resultado "
+                 "con alteraciones inapreciables de los precios. No es recomendación de inversión."
                  + regimenes + tort),
     }

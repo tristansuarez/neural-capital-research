@@ -134,13 +134,9 @@ def _con_gestion(ret_men, expo, rf_men, coste=COSTE, spread=SPREAD_FIN):
 
 
 def _mezcla(ret, pesos, coste=COSTE):
-    cols = [c for c in pesos if c in ret.columns]
-    if len(cols) < len(pesos):
+    if any(c not in ret.columns for c in pesos):
         return None
-    w = pd.Series({c: pesos[c] for c in cols})
-    w = w / w.sum()
-    r = (ret[cols] * w).sum(axis=1, min_count=len(cols))
-    return (r - coste / 100.0 * 0.5).dropna()   # rotación media de un rebalanceo fijo
+    return es.cartera_fija(ret, pesos, coste_pct=coste).dropna()
 
 
 # --------------------------------------------------------------- lote ----

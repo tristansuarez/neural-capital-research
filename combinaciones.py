@@ -152,7 +152,7 @@ def evaluar_combinaciones(sintetico=False):
         def segun(dentro, fuera):
             return es.conmutar(s, dentro, fuera, COSTE)
         defens = ((ret["XLU"] + ret["XLP"]) / 2.0) if {"XLU", "XLP"} <= set(ret.columns) else None
-        perm = ((ret["SPY"] + ret["GLD"] + ret["TLT"]) / 3.0) if {"GLD", "TLT"} <= set(ret.columns) else None
+        perm = es.cartera_fija(ret, {"SPY": 1, "GLD": 1, "TLT": 1}, coste_pct=COSTE) if {"GLD", "TLT"} <= set(ret.columns) else None
 
         combos = []
         if defens is not None and perm is not None:
@@ -168,13 +168,13 @@ def evaluar_combinaciones(sintetico=False):
                            "Al romperse la tendencia, mitad defensivos y mitad oro."))
         if perm is not None:
             combos.append(("B4 · Permanente con más peso en bolsa (50/25/25)",
-                           (ret["SPY"] * 0.5 + ret["GLD"] * 0.25 + ret["TLT"] * 0.25) - COSTE / 100.0,
+                           es.cartera_fija(ret, {"SPY": 0.5, "GLD": 0.25, "TLT": 0.25}, coste_pct=COSTE),
                            "Cartera permanente menos conservadora, con la mitad en bolsa."))
         if defens is not None and "GLD" in ret.columns:
             combos.append(("B5 · Bolsa + oro fijo (75/25)",
-                           (ret["SPY"] * 0.75 + ret["GLD"] * 0.25) - COSTE / 100.0,
+                           es.cartera_fija(ret, {"SPY": 0.75, "GLD": 0.25}, coste_pct=COSTE),
                            "Lo más simple que existe: bolsa con una cuarta parte en oro, sin señales "
-                           "ni timing. Sirve para saber si las señales aportan algo sobre diversificar."))
+                           "ni momentos de entrada. Sirve para saber si las señales aportan algo sobre diversificar."))
             combos.append(("B6 · Defensivos+oro con estacionalidad de agosto-sep",
                            es.conmutar(s.where(~np.isin(ret.index.month, [8, 9]), 0.0).where(s.notna()),
                                        spy, (defens + ret["GLD"]) / 2.0, COSTE),

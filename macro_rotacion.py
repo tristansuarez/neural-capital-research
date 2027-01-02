@@ -97,7 +97,7 @@ def evaluar_macro(sintetico=False):
         pon("R2 · Cartera permanente (bolsa + oro + bonos)",
             ("Cada activo funciona en un régimen distinto (crecimiento, inflación, deflación), "
              "así que la cartera debería aguantar cualquier escenario con menos sobresaltos."),
-            "#88c0d0", (ret["SPY"] + ret["GLD"] + ret["TLT"]) / 3.0 - COSTE / 100.0)
+            "#88c0d0", es.cartera_fija(ret, {"SPY": 1, "GLD": 1, "TLT": 1}, coste_pct=COSTE))
 
     # R3: curva de tipos (proxy TLT vs SHY: si el largo va peor que el corto de forma
     # sostenida, la curva se aplana/invierte -> señal de recesión)

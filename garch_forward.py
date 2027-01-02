@@ -42,12 +42,15 @@ ACTIVO = "oro"
 
 # Metales sobre los que corre el GARCH (oro ya estaba; los demas se anaden aqui).
 METALES = ["oro", "plata", "platino", "paladio", "cobre"]
+# El S&P 500 se añade porque la cartera de volatilidad objetivo y el aviso de saltos dependen de que
+# también ahí se pueda prever. No entra en el panel de metales.
+ACTIVOS = METALES + ["sp500"]
 NOMBRE_METAL = {"oro": "oro", "plata": "plata", "platino": "platino",
-                "paladio": "paladio", "cobre": "cobre"}
+                "paladio": "paladio", "cobre": "cobre", "sp500": "S&P 500"}
 ARTICULO = {"oro": "del oro", "plata": "de la plata", "platino": "del platino",
-            "paladio": "del paladio", "cobre": "del cobre"}
+            "paladio": "del paladio", "cobre": "del cobre", "sp500": "del S&P 500"}
 COLOR_METAL = {"oro": "#e8b23a", "plata": "#c0c5cc", "platino": "#8fb8c9",
-               "paladio": "#b48ad6", "cobre": "#d08a5a"}
+               "paladio": "#b48ad6", "cobre": "#d08a5a", "sp500": "#6ec08a"}
 
 HORIZONTES_G = [1, 5, 10, 21, 63]
 LABEL_H = {1: "1 día", 5: "1 sem", 10: "2 sem", 21: "1 mes", 63: "3 meses"}
@@ -182,7 +185,6 @@ def evaluar_garch(sintetico=False, activo="oro"):
     curva = [{"fecha": fechas_ev[i], "valor": round(float(vp[i]), 1)} for i in range(0, len(vp), PASO)]
     curva2 = [{"fecha": fechas_ev[i], "valor": round(float(vr[i]), 1)} for i in range(0, len(vr), PASO)]
 
-    nombre = NOMBRE_METAL[activo]
     color = COLOR_METAL[activo]
     return {
         "id": f"garch_{activo}",
@@ -230,7 +232,6 @@ def _prevision_actual(vals, fechas, RATIO, activo="oro"):
     try:
         res = arch_model(vals, mean="Constant", vol="Garch", p=1, q=1,
                          rescale=False).fit(disp="off", show_warning=False)
-        mu = float(res.params.get("mu", 0.0))
         omega = float(res.params["omega"])
         ab = float(res.params["alpha[1]"]) + float(res.params["beta[1]"])
         f_next = float(res.forecast(horizon=1, reindex=False).variance.values[-1, 0])

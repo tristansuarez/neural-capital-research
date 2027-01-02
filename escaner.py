@@ -1,46 +1,21 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-escaner_senales_telegram.py
-===========================
-Escanea el S&P 500 buscando senales KONCORDE V3 (cruce de Blai5 + regimen de
-Fosback) en la ULTIMA sesion disponible, registra cada senal en un CSV (para poder
-medir a futuro si funciona, sin sesgo de supervivencia) y la PUBLICA en un canal
-de Telegram (gratis).
+escaner.py — Registro diario de compras KONCORDE V3 en el S&P 500.
+==================================================================
+Calcula el indicador (Blai5, con el régimen de Fosback) en la última sesión y apunta cada
+compra nueva en senales_log.csv, para medir a futuro si funciona sin sesgo de supervivencia.
+No avisa a nadie: la señal no ha demostrado ventaja y su resultado se resume una vez al mes
+(novedades.py).
 
-FLUJO
------
-1. Python (determinista) calcula KONCORDE y detecta que valores dan senal HOY.
-2. Cada senal NUEVA se guarda en senales_log.csv (ticker, sesion, precio, azul, verde).
-3. Solo esas se publican, con lo que el registro lleva ganado o perdido frente al
-   S&P 500. En festivo no hay sesion nueva y no se repite nada.
-
-CONFIG (variables de entorno, NO escribir en el codigo)
--------------------------------------------------------
-  TELEGRAM_TOKEN   token del bot de @BotFather   (export TELEGRAM_TOKEN='...')
-  TELEGRAM_CHANNEL canal destino (def. @koncorde_signals)
-
-USO
----
-  python escaner_senales_telegram.py                 # solo detecta y redacta
-  python escaner_senales_telegram.py --telegram      # ademas publica en el canal
-  python escaner_senales_telegram.py --test-telegram # envia un mensaje de prueba y sale
-
-HONESTIDAD
-----------
-El registro en vivo no muestra ventaja de esta senal sobre el S&P 500, y cada mensaje
-lo dice con la cifra del dia.
-
+    python escaner.py              ensayo: calcula e imprime
+    python escaner.py --guardar    apunta las compras nuevas
 NO es asesoramiento financiero.
 """
 
 import argparse
-import json
 import logging
-import os
 import sys
-import urllib.parse
-import urllib.request
 
 import numpy as np
 import pandas as pd
@@ -54,26 +29,6 @@ except ImportError:
     sys.exit("Falta yfinance. Instala con: pip install yfinance pandas numpy")
 
 LOG_CSV = "senales_log.csv"
-TG_TOKEN = os.environ.get("TELEGRAM_TOKEN", "")
-TG_CHANNEL = os.environ.get("TELEGRAM_CHANNEL", "@koncorde_signals")
-
-# --- Jerarquia por POTENCIA (intensidad del indicador, NO rentabilidad esperada) ---
-# La potencia = area azul (manos fuertes) + area verde (manos debiles) en la senal.
-# Mide cuan intensa es la lectura del indicador, no cuanto subira el precio.
-# Umbrales CALIBRADOS con una muestra real (potencias ~6 a ~43). Ajustables.
-POTENCIA_ALTA = 28
-POTENCIA_MEDIA = 17
-
-# Jerarquia visual por tamano/poder: ballena > toro > pez.
-EMOJI_NIVEL = {3: "🐋", 2: "🐂", 1: "🐟"}
-
-def nivel_potencia(potencia):
-    """Devuelve el nivel (3 alta, 2 media, 1 baja) segun la potencia del indicador."""
-    if potencia >= POTENCIA_ALTA:
-        return 3
-    if potencia >= POTENCIA_MEDIA:
-        return 2
-    return 1
 
 # NASDAQ-100 (lista de partida; los componentes cambian con el tiempo).
 NASDAQ100 = [
@@ -185,71 +140,6 @@ def regimen_alcista(inicio):
     return (nvi > nvi.rolling(252).mean())
 
 
-# --------------------------- Mensaje --------------------------- #
-def mensaje(senales):
-    """Una linea por senal, de mas a menos intensidad, y el resultado medido del registro."""
-    import avisos
-    ses = avisos.fecha_es(senales[0]["fecha"])
-    n = len(senales)
-    lineas = [f"📊 SEÑALES KONCORDE · sesión del {ses}",
-              f"{n} {'valor' if n == 1 else 'valores'} · intensidad del indicador: 🐋 alta · 🐂 media · 🐟 baja", ""]
-    lineas += [f"{EMOJI_NIVEL[nivel_potencia(s['potencia'])]} {s['ticker']} · {avisos.num(s['precio'], 2, False)} $"
-               for s in senales]
-    e = avisos.experimento("koncorde")
-    v = e.get("resumen_vivo")
-    if v:
-        p = v.get("p")
-        lineas += ["", f"📏 Registro en vivo: {avisos.num(v['difs']['koncorde'])}% frente al S&P 500 en "
-                       f"{avisos.num(v['operaciones'], 0, False)} señales"
-                       + ("." if p is None else ", no distinguible del azar." if p > 0.10 else
-                          ", una diferencia que el azar explica mal.")]
-    return "\n".join(lineas)
-
-
-def trocear_con_pie(cuerpo, pie="", limite=3800):
-    """Parte 'cuerpo' por lineas en trozos <= limite y pega 'pie' SIEMPRE al ultimo
-    trozo (asi el enlace nunca se queda en un mensaje suelto, mida lo que mida)."""
-    trozos, actual, n = [], [], 0
-    for ln in cuerpo.split("\n"):
-        if actual and n + len(ln) + 1 > limite:
-            trozos.append("\n".join(actual))
-            actual, n = [], 0
-        actual.append(ln)
-        n += len(ln) + 1
-    if actual:
-        trozos.append("\n".join(actual))
-    if not trozos:
-        trozos = [""]
-    if pie:
-        trozos[-1] = trozos[-1].rstrip() + "\n\n" + pie
-    return trozos
-
-
-# --------------------------- Telegram publica --------------------------- #
-def enviar_telegram(texto):
-    """Publica 'texto' en el canal de Telegram. Devuelve (ok, detalle)."""
-    if not TG_TOKEN:
-        return False, "Falta TELEGRAM_TOKEN (export TELEGRAM_TOKEN='...')."
-    url = f"https://api.telegram.org/bot{TG_TOKEN}/sendMessage"
-    datos = urllib.parse.urlencode({
-        "chat_id": TG_CHANNEL,
-        "text": texto,
-        "disable_web_page_preview": "true",
-    }).encode()
-    try:
-        with urllib.request.urlopen(url, data=datos, timeout=30) as resp:
-            r = json.loads(resp.read().decode())
-            return (r.get("ok", False), "enviado" if r.get("ok") else str(r))
-    except urllib.error.HTTPError as e:
-        try:
-            err = json.loads(e.read().decode())
-            return False, f"{e.code}: {err.get('description', '')}"
-        except Exception:
-            return False, f"HTTP {e.code}"
-    except Exception as e:
-        return False, str(e)
-
-
 # --------------------------- Registro CSV (forward-test) --------------------------- #
 def registrar(senales):
     """Guarda las senales que no estaban y devuelve SOLO esas."""
@@ -274,14 +164,9 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--inicio", default="2022-01-01", help="Inicio de la ventana de calculo.")
     ap.add_argument("--tickers", nargs="*", default=None)
-    ap.add_argument("--sin-modelo", action="store_true", help=argparse.SUPPRESS)   # compatibilidad
-    ap.add_argument("--telegram", action="store_true", help="Publicar las senales nuevas en el canal.")
-    ap.add_argument("--test-telegram", action="store_true", help="Enviar un mensaje de prueba y salir.")
+    ap.add_argument("--guardar", action="store_true", help="Apuntar las senales nuevas.")
     args = ap.parse_args()
-    avisos.REAL = args.telegram
-    if args.test_telegram:
-        ok, det = enviar_telegram("✅ Bot KONCORDE conectado.")
-        sys.exit(0 if ok else "FALLO: " + det)
+    avisos.REAL = args.guardar
 
     tickers = args.tickers or obtener_sp500()
     regimen = regimen_alcista(args.inicio)
@@ -308,9 +193,8 @@ def main():
                             "potencia": float(u["azul"] + u["verde"])})
     senales.sort(key=lambda s: -s["potencia"])
     nuevas = registrar(senales)
-    print(f"{len(datos)} valores ({atrasados} sin la ultima vela) · {len(senales)} senales, {len(nuevas)} nuevas")
-    if nuevas:
-        avisos.publicar(mensaje(nuevas), args.telegram)
+    print(f"{len(datos)} valores ({atrasados} sin la ultima vela) · {len(senales)} senales, {len(nuevas)} nuevas: "
+          + (", ".join(s["ticker"] for s in nuevas) or "ninguna"))
 
 
 if __name__ == "__main__":

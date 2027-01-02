@@ -18,6 +18,7 @@ euforia), por encima de lo que hace de media.
 from __future__ import annotations
 import numpy as np
 import pandas as pd
+from scipy import stats
 
 import data
 import estadistica as es
@@ -54,120 +55,25 @@ def _cargar():
 
 
 def _prueba_continua(vv, p, base, W, hz=(21, 63)):
-    """Prueba continua (TODOS los días, mucha más potencia que los ~45 eventos):
-    ¿predice el percentil del VIX el retorno futuro en exceso? Correlación con
-    p-valor por bootstrap de bloque. Positiva = la hipótesis contraria se cumple."""
-    v = pd.Series(vv)
-    rank = v.rolling(W).apply(lambda a: float((a[:-1] < a[-1]).mean()), raw=True).values
-    n = len(vv)
+    """¿Predice el percentil del VIX de cada día el retorno futuro? {plazo: (correlación, p, bloques)}.
+    Positiva = la hipótesis contraria se cumple. Las ventanas se solapan: miles de días son unas
+    decenas de observaciones independientes, y con ellas se calcula la p."""
+    rank = pd.Series(vv).rolling(W).apply(lambda a: float((a[:-1] < a[-1]).mean()), raw=True).values
     out = {}
     for h in hz:
-        fe, rk = [], []
-        for t in range(W, n - h):
-            if np.isfinite(rank[t]):
-                fe.append(p[t + h] / p[t] - 1.0 - base[h]); rk.append(rank[t])
-        fe = np.asarray(fe); rk = np.asarray(rk)
-        if len(fe) < 200:
+        t = np.arange(W, len(vv) - h)
+        t = t[np.isfinite(rank[t])]
+        if len(t) < 200:
             continue
-        corr = float(np.corrcoef(rk, fe)[0, 1])
-        rng = np.random.default_rng(5); m = len(fe); bloque = 2 * h
-        nb = int(np.ceil(m / bloque)); bidx = np.arange(bloque)
-        cs = np.empty(1500)
-        for i in range(1500):
-            idx = (rng.integers(0, m, size=nb)[:, None] + bidx[None, :]).ravel() % m
-            cs[i] = np.corrcoef(rk[idx], fe[idx])[0, 1]
-        out[h] = (round(corr, 3), round(es.p_dos_colas(cs), 4), len(fe))
+        rk, fe = rank[t], p[t + h] / p[t] - 1.0 - base[h]
+        k = int(np.ceil(len(t) / (3 * h)))
+        ini = np.random.default_rng(5).integers(0, len(t), size=(1500, k))
+        idx = ((ini[:, :, None] + np.arange(3 * h)) % len(t)).reshape(1500, -1)
+        cs = np.array([np.corrcoef(rk[i], fe[i])[0, 1] for i in idx])
+        c = float(np.corrcoef(rk, fe)[0, 1])
+        pv = max(es.p_dos_colas(cs), float(2 * stats.t.sf(abs(c) / cs.std(ddof=1), k - 1)))
+        out[h] = (round(c, 2), round(pv, 3), k)
     return out
-
-
-def _corr_boot(rk, fe, bloque, seed=5, nb=1500):
-    if len(fe) < 100:
-        return None
-    corr = float(np.corrcoef(rk, fe)[0, 1])
-    rng = np.random.default_rng(seed); m = len(fe)
-    k = int(np.ceil(m / bloque)); bidx = np.arange(bloque)
-    cs = np.empty(nb)
-    for i in range(nb):
-        idx = (rng.integers(0, m, size=k)[:, None] + bidx[None, :]).ravel() % m
-        cs[i] = np.corrcoef(rk[idx], fe[idx])[0, 1]
-    return (round(corr, 3), round(es.p_dos_colas(cs), 4), len(fe))
-
-
-def robustez_sentimiento(vv, p, base, fechas, W, h=63):
-    """Somete el efecto VIX→retorno a torturas que un artefacto NO supera:
-    sin crisis, fuera de muestra, monotonicidad y concentración."""
-    v = pd.Series(vv)
-    rank = v.rolling(W).apply(lambda a: float((a[:-1] < a[-1]).mean()), raw=True).values
-    n = len(vv)
-    fe, rk, ff = [], [], []
-    for t in range(W, n - h):
-        if np.isfinite(rank[t]):
-            fe.append(p[t + h] / p[t] - 1.0 - base[h]); rk.append(rank[t]); ff.append(fechas[t])
-    fe = np.asarray(fe); rk = np.asarray(rk); ff = np.asarray(ff)
-    if len(fe) < 300:
-        return None
-
-    def _crisis(s):
-        ym = s[:7]
-        return ("2008-08" <= ym <= "2009-06") or ("2020-02" <= ym <= "2020-06") or ("2022-01" <= ym <= "2022-10")
-
-    res = {}
-    res["completo"] = _corr_boot(rk, fe, 2 * h)
-    m = np.array([not _crisis(s) for s in ff])
-    res["sin_crisis"] = _corr_boot(rk[m], fe[m], 2 * h)
-    mid = len(fe) // 2
-    res["primera"] = _corr_boot(rk[:mid], fe[:mid], 2 * h)
-    res["segunda"] = _corr_boot(rk[mid:], fe[mid:], 2 * h)
-    # concentración: quitar el 5% de días de más miedo
-    thr = np.quantile(rk, 0.95)
-    m2 = rk < thr
-    res["sin_top5"] = _corr_boot(rk[m2], fe[m2], 2 * h)
-    # monotonicidad: retorno medio futuro por quintil del percentil de VIX
-    qs = np.quantile(rk, [0.2, 0.4, 0.6, 0.8])
-    tramos = [(-1, qs[0]), (qs[0], qs[1]), (qs[1], qs[2]), (qs[2], qs[3]), (qs[3], 2)]
-    res["quintiles"] = [round(float(np.mean(fe[(rk > a) & (rk <= b)]) * 100), 2)
-                        if ((rk > a) & (rk <= b)).sum() else None for a, b in tramos]
-    return res
-
-
-def episodios_sentimiento(vv, p, base, fechas, W, h=63, q=0.80, gap=10):
-    """¿Cuántos episodios INDEPENDIENTES de miedo extremo forman el efecto? Agrupa
-    los días del quintil alto en rachas (une huecos <= gap), toma UNA observación por
-    episodio (entrada = primer día de miedo extremo) y hace bootstrap sobre episodios,
-    que es la unidad realmente independiente. Es la prueba de tamaño muestral efectivo."""
-    from collections import Counter
-    v = pd.Series(vv)
-    rank = v.rolling(W).apply(lambda a: float((a[:-1] < a[-1]).mean()), raw=True).values
-    n = len(vv)
-    alto = np.array([bool(np.isfinite(rank[t]) and rank[t] >= q) for t in range(n)])
-
-    eps = []
-    t = W
-    while t < n - h:
-        if alto[t]:
-            ini = t; last = t; tt = t + 1
-            while tt < n and (alto[tt] or (tt - last) <= gap):
-                if alto[tt]:
-                    last = tt
-                tt += 1
-            if ini + h < n:
-                eps.append((fechas[ini], round((p[ini + h] / p[ini] - 1.0 - base[h]) * 100, 2)))
-            t = last + 1
-        else:
-            t += 1
-
-    if len(eps) < 5:
-        return None
-    fes = np.array([e[1] for e in eps]); k = len(fes); m = float(np.mean(fes))
-    rng = np.random.default_rng(7); ms = np.empty(3000)
-    for i in range(3000):
-        ms[i] = fes[rng.integers(0, k, k)].mean()
-    lo, hi = np.percentile(ms, [5, 95])
-    positivos = int(np.sum(fes > 0))
-    anios = Counter(e[0][:4] for e in eps)
-    return {"n": k, "media": round(m, 2), "ic": [round(float(lo), 2), round(float(hi), 2)],
-            "p": round(es.p_dos_colas(ms), 4), "positivos": positivos,
-            "anios": len(anios), "por_anio": dict(sorted(anios.items()))}
 
 
 def backtest_sentimiento(sintetico=False):
@@ -177,7 +83,6 @@ def backtest_sentimiento(sintetico=False):
     df = pd.DataFrame({"sp": sp, "vix": vix}).dropna()
     if len(df) < W + 300:
         return None
-    fechas = [d.strftime("%Y-%m-%d") for d in df.index]
     p = df["sp"].values
     v = pd.Series(df["vix"].values)
     n = len(df)
@@ -200,7 +105,7 @@ def backtest_sentimiento(sintetico=False):
             last["euforia"] = t
             eventos["euforia"].append((t, -1))
 
-    # el calendario arranca cuando ya puede haber señal: las rotaciones comparan lo comparable
+    # el calendario arranca cuando ya puede haber señal: así se compara lo comparable
     est = es.EstudioEventos(HZ, min_eventos=15)
     est.añade("sp500", np.arange(n - W), p[W:], {k: [(t - W, d) for t, d in e] for k, e in eventos.items()})
     res = est.mide()
@@ -214,46 +119,15 @@ def backtest_sentimiento(sintetico=False):
         return None
     n_celdas, favor, contra = es.cerrar_lote(figs)
 
-    # Prueba continua de más potencia (todos los días, no solo los ~45 extremos)
-    cont = _prueba_continua(vv, p, base, W)
     cont_txt = ""
+    cont = _prueba_continua(vv, p, base, W)
     if cont:
-        partes = []
-        etiq = {21: "1 mes", 63: "3 meses"}
-        for h, (c, pp, _nn) in cont.items():
-            partes.append(f"a {etiq.get(h, str(h))}: correlación {c:+.2f} (p={pp})")
-        nobs = list(cont.values())[0][2]
-        cont_txt = (f"<br>Prueba continua (todos los días, {nobs} obs, mucha más potencia que los "
-                    f"eventos): ¿predice el nivel del VIX el retorno futuro? " + "; ".join(partes)
-                    + ". Correlación positiva = la hipótesis contraria se cumple.")
+        cont_txt = ("<br><br><b>Una prueba aparte, fuera del recuento:</b> ¿cuanto más alto el VIX, más sube la bolsa después? "
+                    + "; ".join(f"a {'1 mes' if h == 21 else '3 meses'}, correlación {c:+.2f} (p = {pp}, unas {k} observaciones "
+                                "independientes)" for h, (c, pp, k) in cont.items())
+                    + ". En mercados simulados sin ningún efecto, esta prueba da falsos hallazgos el 18% de las veces "
+                      "cuando promete un 10%: por sí sola no demuestra nada.")
 
-    # Torturas de robustez sobre el efecto a 3 meses
-    rob = robustez_sentimiento(vv, p, base, fechas, W, h=63)
-    rob_txt = ""
-    if rob:
-        def _c(x):
-            return f"corr {x[0]:+.2f} (p={x[1]}, n={x[2]})" if x else "—"
-        qs = rob.get("quintiles", [])
-        rob_txt = (
-            "<br><br><b>Pruebas de robustez (efecto a 3 meses — un artefacto no las supera):</b>"
-            f"<br>• Completo: {_c(rob['completo'])}"
-            f"<br>• <b>Sin crisis</b> (2008, 2020, 2022): {_c(rob['sin_crisis'])} — si aquí desaparece, eran solo las crisis"
-            f"<br>• <b>Fuera de muestra</b>: 1ª mitad {_c(rob['primera'])} · 2ª mitad {_c(rob['segunda'])} — debe aguantar en la 2ª"
-            f"<br>• <b>Sin el 5% de días de más miedo</b>: {_c(rob['sin_top5'])} — si se cae, lo mueven poquísimos días"
-            f"<br>• <b>Monotonicidad</b> (retorno medio a 3m por quintil de VIX, de menos a más miedo, %): "
-            f"{qs} — debería crecer de izquierda a derecha")
-
-    # Episodios independientes: ¿cuántos momentos distintos forman el efecto de cola?
-    ep = episodios_sentimiento(vv, p, base, fechas, W, h=63)
-    if ep:
-        rob_txt += (
-            "<br><br><b>Episodios independientes (la prueba que decide la fiabilidad):</b>"
-            f"<br>El efecto de cola lo forman <b>{ep['n']} episodios</b> distintos de miedo extremo, "
-            f"repartidos en {ep['anios']} años; {ep['positivos']} de {ep['n']} rebotaron. "
-            f"Retorno medio por episodio a 3m: <b>{ep['media']:+.2f}%</b>, IC90 {ep['ic']}, "
-            f"p={ep['p']} (bootstrap sobre episodios, no sobre días). "
-            f"Reparto por año: {ep['por_anio']}. "
-            f"— Si son muchos episodios en muchos años y p sigue baja, es de fiar; si son 4-6 episodios, es frágil.")
     return {
         "id": "sentimiento_vix",
         "etiqueta": "Sentimiento extremo (VIX)",
@@ -270,10 +144,10 @@ def backtest_sentimiento(sintetico=False):
         "n_favor": favor,
         "nota_fdr": (f"Se evalúan {n_celdas} combinaciones señal×horizonte. Corrigiendo por haber "
                      f"hecho tantas (Benjamini-Hochberg, FDR 10%), <b>{favor}</b> quedan a favor y "
-                     f"<b>{contra}</b> en contra." + cont_txt),
+                     f"<b>{contra}</b> en contra."),
         "nota": ("Es UNA hipótesis con fundamento (opinión contraria, Fosback), no una búsqueda a "
                  "ciegas. Aceptamos el veredicto sea cual sea. Ojo: aunque el efecto exista, suele ser "
-                 "débil y comerse los costes. No es recomendación de inversión." + rob_txt),
+                 "débil y comerse los costes. No es recomendación de inversión." + cont_txt),
     }
 
 
