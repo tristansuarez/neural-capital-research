@@ -136,6 +136,17 @@ def cargar_sinteticos(n: int = 3000, seed: int = 1) -> pd.DataFrame:
     return df
 
 
+def limpia_ohlc(d, nombre=""):
+    """Quita las velas imposibles: sin precio o con un precio cero (Yahoo las sirve a veces, sobre
+    todo en valores que van a dejar de cotizar)."""
+    p = d[["Open", "High", "Low", "Close"]]
+    buena = p.notna().all(axis=1) & (p > 0).all(axis=1)
+    ceros = int((p.notna().all(axis=1) & ~buena).sum())
+    if ceros:
+        print(f"  {nombre}: {ceros} vela(s) con precio cero, descartadas")
+    return d[buena]
+
+
 def descargar_ohlcv(tickers, desde, lote=40, **kw):
     """{ticker: DataFrame OHLCV ajustado} en descargas por lotes: una petición por cada 40 valores en
     vez de una por valor. Los que fallan en el lote se reintentan una vez de uno en uno."""
@@ -149,7 +160,7 @@ def descargar_ohlcv(tickers, desde, lote=40, **kw):
         if isinstance(d.columns, pd.MultiIndex):
             d = d.copy()
             d.columns = d.columns.get_level_values(0)
-        d = d.dropna(subset=["Open", "High", "Low", "Close"])
+        d = limpia_ohlc(d, tk)
         if len(d):
             out[tk] = d
 

@@ -148,3 +148,10 @@ def test_los_csv_publicados_se_leen():
 def test_rf_diario_suma_el_anual():
     r = es.rf_diario(pd.bdate_range("2024-01-01", "2024-12-31"), sintetico=True)
     assert r.sum() == pytest.approx(es.RF_RESPALDO, rel=0.05)
+
+
+def test_velas_con_precio_cero_fuera():
+    """Yahoo sirvió una apertura a cero y tumbó el registro de KONCORDE entero (2-ene-2027)."""
+    import data
+    d = pd.DataFrame({"Open": [1, 0, 1, np.nan], "High": 2.0, "Low": [1, 1, 1, 1], "Close": 1.5, "Volume": 1}, SES[:4])
+    assert list(data.limpia_ohlc(d).index) == [SES[0], SES[2]]
